@@ -71,6 +71,7 @@ GTest_Client :: struct {
 	map_rope:    bool,
 	map_downroll: bool,
 	queue_only:  bool, // JOIN PUBLIC GATHER's Hello: don't auto-enter the lobby deathmatch
+	legacy_mach: bool, // a Mach client before the current stream capability, for the update denial
 	closed:      bool,
 }
 
@@ -80,9 +81,15 @@ gtest_open :: proc(c: ^GTest_Client, name, token: string, port := u16(GATHER_TES
 }
 
 gtest_send_hello :: proc(c: ^GTest_Client) {
+	primary := res.Weapon.AK74
+	if c.protocol == .Mach {
+		// The current client's Mach Hello marks its stream capability in the primary,
+		// which is always the fists at Hello. A legacy one still sends a real weapon.
+		primary = .AK74 if c.legacy_mach else .Punch
+	}
 	hello := net.Msg_Hello{
 		version   = net.protocol_version(c.protocol),
-		primary   = .AK74,
+		primary   = primary,
 		secondary = .Knife,
 		hwid      = utils.short_string(11, "0123456789A"),
 		queue_only = c.queue_only,

@@ -6,6 +6,7 @@ import "core:time"
 
 import net "../../core/network"
 import res "../../core/resources"
+import "../../core/utils"
 
 // A standalone Mach gather server: this tree's client signs in with its extended Mach
 // Hello, receives the gather state and map pool through extension packets, and joins
@@ -26,13 +27,15 @@ gather_mach_queue :: proc(t: ^testing.T) {
 	now := i64(time.to_unix_seconds(time.now()))
 	account := gtest_seed_account(&db, "MachPlayer", "machtoken", 1000, now)
 	testing.expect(t, account != 0, "seeded the account")
+	old_account := gtest_seed_account(&db, "OldMach", "oldmachtoken", 1000, now)
+	testing.expect(t, old_account != 0, "seeded the old-client account")
 
 	config: res.Server_Config
 	sv := gtest_start_gather(t, &config, GATHER_MACH_TEST_PORT, db_path, .Mach)
 	defer server_destroy(sv)
 	testing.expect(t, sv.options.protocol == .Mach)
-	testing.expect(t, !sv.game.settings.rope && !sv.game.settings.downroll, "Mach leaves rope and glide roll off")
-	testing.expect(t, .Shuriken in sv.game.settings.guns_off && .Lightsaber in sv.game.settings.guns_off, "and the current-only guns")
+	testing.expect(t, sv.game.settings.rope && sv.game.settings.downroll, "the Mach gather allows rope and glide roll")
+	testing.expect(t, .Shuriken not_in sv.game.settings.guns_off && .Lightsaber in sv.game.settings.guns_off, "and shuriken, but not the lightsaber")
 
 	c := new(GTest_Client)
 	defer free(c)
@@ -72,6 +75,25 @@ gather_mach_queue :: proc(t: ^testing.T) {
 		}
 	}
 	testing.expect(t, left, "and leaving emptied it")
+
+	// A Mach client from before the current stream formats has the token, but not the
+	// rope/glide-roll/shuriken streams the gather now uses; it is told to update.
+	legacy := new(GTest_Client)
+	defer free(legacy)
+	testing.expect(t, gtest_open(legacy, "OldMach", "oldmachtoken", GATHER_MACH_TEST_PORT, .Mach))
+	legacy.legacy_mach = true
+	defer if legacy.link.host != nil do net.net_close(&legacy.link)
+	legacy_clients := [1]^GTest_Client{legacy}
+	denied := false
+	for _ in 0 ..< 80 {
+		gtest_pump(sv, legacy_clients[:], 1)
+		if legacy.denied {
+			denied = true
+			break
+		}
+	}
+	testing.expect(t, denied, "an old Mach client is refused by a gather")
+	testing.expect_value(t, utils.short_string_text(&legacy.denial.reason), "this Mach gather server needs the current client; update the game")
 }
 
 // Six Mach clients queue and accept: the extension-packeted accept actions reach the

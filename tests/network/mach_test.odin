@@ -126,6 +126,34 @@ mach_hello_and_map :: proc(t: ^testing.T) {
 }
 
 @(test)
+mach_hello_streams_capability :: proc(t: ^testing.T) {
+	hello := net.Msg_Hello {
+		version   = net.MACH_VERSION,
+		primary   = .Punch,
+		secondary = .Shuriken,
+		gear      = .Jets,
+	}
+	buf: [net.MTU]u8
+
+	// A v0.14.0-style Hello: the shuriken has no old wire number and becomes the fists.
+	old_bytes := net.mach_build_message(buf[:], .Hello, &hello, false)
+	old_heard: net.Msg_Hello
+	testing.expect(t, old_bytes != nil && net.mach_parse_message(.Hello, old_bytes, &old_heard))
+	testing.expect(t, !old_heard.mach_extended && !old_heard.mach_streams, "a plain Mach client")
+	testing.expect_value(t, old_heard.primary, res.Weapon.Punch)
+	testing.expect_value(t, old_heard.secondary, res.Weapon.Punch)
+
+	// This tree's client marks its capability in the primary (always the fists at Hello)
+	// and can then carry a shuriken in the secondary.
+	new_bytes := net.mach_build_message(buf[:], .Hello, &hello, true)
+	new_heard: net.Msg_Hello
+	testing.expect(t, new_bytes != nil && net.mach_parse_message(.Hello, new_bytes, &new_heard))
+	testing.expect(t, new_heard.mach_extended && new_heard.mach_streams, "the current stream capability is marked")
+	testing.expect_value(t, new_heard.primary, res.Weapon.Punch)
+	testing.expect_value(t, new_heard.secondary, res.Weapon.Shuriken)
+}
+
+@(test)
 mach_weapons_map_by_old_number :: proc(t: ^testing.T) {
 	weapons := res.GATHER_WEAPONS
 	weapons[.Frag_Grenade].damage = 1111
@@ -234,6 +262,97 @@ mach_streams_roundtrip :: proc(t: ^testing.T) {
 	testing.expect(t, client.world.soldiers[1].active, "the other soldier came over Mach")
 	// A weapon beyond v0.14.0's sixteen is never on the old wire.
 	testing.expect(t, server.world.soldiers[0].arsenal.primary.weapon == client.world.soldiers[0].arsenal.primary.weapon, "weapon numbers mapped both ways")
+}
+
+@(test)
+mach_extended_streams_roundtrip :: proc(t: ^testing.T) {
+	server := mach_game(true)
+	client := mach_game(false)
+	defer {
+		game.game_destroy(server)
+		game.game_destroy(client)
+		free(server)
+		free(client)
+	}
+	server.world.soldiers[0].loadout = {.AK74, .Shuriken, .Jets}
+	game.soldier_place(server, 0, .Alpha, remote = true)
+	mach_run(server, 1) // snapshots begin after the first tick
+	s := &server.world.soldiers[0]
+	s.arsenal.primary.weapon = .AK74
+	s.arsenal.secondary.weapon = .Shuriken
+	s.rope.phase = .Attached
+	s.rope.tip = {12, 34}
+	s.rope.tip_velocity = {1, 2}
+	s.rope.length = 50
+	s.rope.grab = 40
+	s.rope.climb = 1
+	s.rope.wraps_count = 1
+	s.rope.wraps[0] = {5, 6}
+	s.controls.glide_roll_dir = -1
+	s.controls.glide_roll_used = true
+
+	words: net.Wire_Queue
+	net.wire_queue_init(&words)
+	net.wire_push(&words, game.Ruling(game.Shuriken_Pickup{soldier = 0, bullet = 0}), 1)
+	streams := new([game.MAX_PLAYERS]net.Server_Stream)
+	defer free(streams)
+	net.server_stream_init(&streams[0], 1, .Mach, true)
+	names: [game.MAX_PLAYERS]net.Name
+	names[0] = utils.short_string(net.NAME_LEN, "Extended Mach")
+
+	client_stream: net.Client_Stream
+	net.client_stream_init(&client_stream, .Mach, true)
+	defer net.client_stream_destroy(&client_stream)
+	net.client_stream_reset(&client_stream, 1)
+
+	buf: [net.MTU]u8
+	snapshot := net.server_stream_snapshot(&streams[0], server, 0, &words, &names, buf[:])
+	testing.expect(t, snapshot != nil, "the extended Mach snapshot fits")
+	testing.expect(t, net.client_stream_hear(&client_stream, client, 0, snapshot), "the client reads the extended snapshot")
+	testing.expect_value(t, client_stream.stats.dropped, u32(0))
+	frame := &client_stream.snaps[client_stream.newest % net.STREAM_RING]
+	got := &frame.soldiers[0]
+	testing.expect_value(t, frame.word[0], net.Snap_Word.State)
+	testing.expect_value(t, got.rope.phase, game.Rope_Phase.Attached)
+	testing.expect_value(t, got.rope.tip.x, f32(12))
+	testing.expect_value(t, got.rope.tip.y, f32(34))
+	testing.expect_value(t, got.rope.wraps_count, u8(1))
+	testing.expect_value(t, got.rope.wraps[0].x, f32(5))
+	testing.expect_value(t, got.controls.glide_roll_dir, i8(-1))
+	testing.expect(t, got.controls.glide_roll_used, "glide roll is carried")
+	testing.expect_value(t, got.loadout.secondary, res.Weapon.Shuriken)
+	testing.expect_value(t, got.arsenal.secondary.weapon, res.Weapon.Shuriken)
+
+	// A shuriken pickup has no v0.14.0 word; the extended stream carries the current one.
+	found := false
+	for seq in 1 ..= client_stream.pending.received {
+		if ruling, ok := client_stream.pending.items[seq % net.WIRE_PENDING].word.(game.Ruling); ok {
+			if _, pickup := ruling.(game.Shuriken_Pickup); pickup do found = true
+		}
+	}
+	testing.expect(t, found, "the shuriken pickup word came over the extended stream")
+
+	// The other way: a current client state's rope, glide roll and shuriken reach the server.
+	c := &client.world.soldiers[0]
+	c.body.pos = s.body.pos
+	c.rope = s.rope
+	c.controls.glide_roll_dir = -1
+	c.controls.glide_roll_used = true
+	c.loadout = s.loadout
+	c.arsenal = s.arsenal
+	client_state: net.Client_Stream
+	net.client_stream_init(&client_state, .Mach, true)
+	defer net.client_stream_destroy(&client_state)
+	net.client_stream_reset(&client_state, 1)
+	state := net.client_stream_state(&client_state, c, buf[:])
+	testing.expect(t, state != nil, "the current Mach state fits")
+	testing.expect(t, net.server_stream_receive(&streams[0], server, 0, state, &words), "the server reads the current Mach state")
+	testing.expect_value(t, streams[0].stats.dropped, u32(0))
+	received := &streams[0].ring[streams[0].newest % net.STREAM_RING]
+	testing.expect_value(t, received.rope.phase, game.Rope_Phase.Attached)
+	testing.expect_value(t, received.controls.glide_roll_dir, i8(-1))
+	testing.expect(t, received.controls.glide_roll_used, "the client's glide roll reaches the server")
+	testing.expect_value(t, received.loadout.secondary, res.Weapon.Shuriken)
 }
 
 @(test)

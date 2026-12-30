@@ -30,15 +30,22 @@ address and queues there; changing protocol while connected leaves the old queue
 joins the other server's queue. The choice is saved in `network.gather_protocol_mach`.
 
 Mach returns the v0.14.0 wire to the byte for the messages v0.14.0 knows, so a v0.14.0
-client can join a Mach server (its Hello has no extension fields). This tree's client
-adds fields after the v0.14.0 Hello (`gear`, account `token`, `queue_only`) and uses
-**extension packets** for what the old wire cannot carry: a message kind of 0 (which
-v0.14.0 reads as Invalid and drops), then a complete current-wire message, used for
-the current `Chat` (with sender name), `Map` extras, `Gather_*`, `Pause`, `Text`,
+client can join a non-gather Mach server (its Hello has no extension fields). This
+tree's client adds fields after the v0.14.0 Hello (`gear`, account `token`, `queue_only`)
+and uses **extension packets** for what the old wire cannot carry: a message kind of 0
+(which v0.14.0 reads as Invalid and drops), then a complete current-wire message, used
+for the current `Chat` (with sender name), `Map` extras, `Gather_*`, `Pause`, `Text`,
 `Voice`, `SSM_*` and `Gather_Redirect`. Old clients never receive extension packets.
-Mach servers leave rope, glide roll, shuriken and lightsaber off so both clients play
-the same game. A Mach server runs standalone: `-lobby` and `-gather-worker` are NMS
-only.
+
+A **Mach gather server** now offers rope, glide roll and shuriken to current clients
+(v0.78 or later): the client's extended Hello marks support for the current stream
+formats, the Map extension carries the current rules, and that client's snapshots and
+client states carry the current soldier, thing and word formats instead of v0.14.0's
+stripped ones. The lightsaber remains off. A Mach gather server refuses a Mach client
+without that capability and asks it to update; v0.14.0 clients cannot sign in to a
+gather in any case. Other Mach servers keep rope, glide roll, shuriken and lightsaber
+off so v0.14.0 clients and this tree's clients play the same game. A Mach server runs
+standalone: `-lobby` and `-gather-worker` are NMS only.
 
 This tree carries the **glide-roll movement** and the **Super Soldat Mates** combat rewrite
 (SSM), and uses wire **VERSION 58** (wire 57 and older clients cannot

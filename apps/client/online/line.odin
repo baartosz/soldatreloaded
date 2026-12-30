@@ -91,6 +91,7 @@ Line :: struct {
 	pause_auto_resume_seconds: u8, // player's !p auto-unpause warning; 0 outside the last five seconds
 	map_dir:     string, // where the round's map was found: the data's, or the downloads'
 	mapped:      bool, // a Map not yet taken (line_take_map)
+	map_info:    bool, // a Mach Map's current extras came: the round waits for them
 	fetch:       Fetch, // the round's map, while it comes from the server
 	inbox:       sa.Small_Array(INBOX, network.Msg_Chat), // chat heard and not yet taken, oldest first
 	voice_inbox: []network.Msg_Voice, // VOICE_INBOX frames, made by line_init: a fixed ring of voice heard and not yet taken, for the match to hand to the sound's voice engine (line_take_voice); never chat
@@ -183,6 +184,8 @@ line_connect :: proc(n: ^Line, address: string, hello: network.Msg_Hello, protoc
 	n.hello_extended = protocol == .Mach && extended
 	n.mach_retry_plain = false
 	n.stream.protocol = protocol
+	n.stream.extended = false
+	n.map_info = false
 	if !network.net_connect_protocol(&n.link, host, port, protocol) {
 		say(n, .Warning, "Couldn't connect to %s:%d", host, port)
 		return
@@ -239,6 +242,8 @@ line_disconnect :: proc(n: ^Line) {
 	n.voice_status = {}
 	line_ssm_clear(n) // nor does the fighting minigame
 	n.mapped = false // nor does a Map waiting to be taken
+	n.map_info = false
+	n.stream.extended = false
 	n.gather_pool_known = false
 	n.map_change = nil
 	sa.clear(&n.inbox)
@@ -380,6 +385,9 @@ line_play :: proc(n: ^Line, slot: sim.Soldier_Id) {
 	n.hostname = {}
 	n.protocol = .NMS
 	n.stream.protocol = .NMS
+	n.stream.extended = false
+	n.hello_extended = false
+	n.map_info = false
 	sa.clear(&n.inbox)
 	line_voice_clear(n)
 	utils.short_string_set(&n.address, "demo")
@@ -389,13 +397,14 @@ line_play :: proc(n: ^Line, slot: sim.Soldier_Id) {
 // set, for the world to be made anew for it. The streams start over from that round.
 line_take_map :: proc(n: ^Line) -> bool {
 	if !n.mapped do return false
+	if n.hello_extended && !n.map_info do return false // a Mach Map waits for its current fields
 	n.mapped = false
 	return true
 }
 
 // Whether a Map waits to be taken: a world can be made.
 line_has_map :: proc(n: ^Line) -> bool {
-	return n.mapped && !fetch_busy(&n.fetch)
+	return n.mapped && !fetch_busy(&n.fetch) && (!n.hello_extended || n.map_info)
 }
 
 // The lobby's redirect, once: where to reconnect for the gather.
@@ -583,7 +592,7 @@ hello_say :: proc(n: ^Line) {
 // One message to the server by this line's protocol. A Mach line is this tree's client,
 // so it uses the extension dialect.
 line_send :: proc(n: ^Line, kind: network.Msg_Kind, routine: proc(b: ^network.Buffer, m: ^$M), m: ^M) -> bool {
-	return network.protocol_send_message(n.protocol, n.hello_extended, n.link.peer, kind, routine, m)
+	return network.protocol_send_message(n.protocol, n.hello_extended, n.link.peer, kind, routine, m, n.stream.extended)
 }
 
 // A line said of the line: for the console, the menu and the log.
@@ -628,7 +637,9 @@ heard :: proc(n: ^Line, game: ^sim.Game, data: []u8) {
 		n.rope = m.rope
 		n.downroll = m.downroll
 		n.time_left = i32(min(m.time_left, u32(max(i32))))
-		if game != nil {
+		// A Mach client's current fields follow in a Map extension; wait for it before
+		// applying a partly-filled old Map to the running world.
+		if game != nil && !(n.protocol == .Mach && n.hello_extended) {
 			game.settings.mode = m.mode
 			game.settings.capture_limit = i32(m.limit)
 			game.settings.max_grenades = i32(m.grenades)
@@ -639,6 +650,7 @@ heard :: proc(n: ^Line, game: ^sim.Game, data: []u8) {
 		n.texts = {} // the new world has none of the old's
 		line_voice_clear(n) // nor the old round's voices
 		line_clear_pause(n) // a stale pause does not outlive its map; a Pause follows if one is on
+		n.map_info = false
 		network.client_stream_reset(&n.stream, m.round)
 		// the world is made of the map here, or of the server's once it has come, and its
 		// own art with it; a demo plays on whatever copy of its map is here
@@ -656,6 +668,16 @@ heard :: proc(n: ^Line, game: ^sim.Game, data: []u8) {
 		n.rope = m.rope
 		n.downroll = m.downroll
 		n.time_left = i32(min(m.time_left, u32(max(i32))))
+		n.map_info = true
+		if n.hello_extended do n.stream.extended = utils.short_string_text(&m.hostname) == network.MACH_EXT_STREAMS_MARKER
+		if game != nil {
+			game.settings.mode = m.mode
+			game.settings.capture_limit = i32(m.limit)
+			game.settings.max_grenades = i32(m.grenades)
+			game.settings.guns_off = m.guns_off
+			game.settings.rope = m.rope
+			game.settings.downroll = m.downroll
+		}
 	case .Map_Art:
 		m: network.Msg_Map_Art
 		network.msg_map_art(&b, &m)

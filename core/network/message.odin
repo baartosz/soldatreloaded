@@ -116,6 +116,7 @@ Msg_Hello :: struct {
 	hwid:      Hwid,       // the machine's, for the server's bans and mutes; last, after what a version check needs
 	queue_only: bool,      // JOIN PUBLIC GATHER's auto-queue connection: don't enter the lobby deathmatch automatically
 	mach_extended: bool,   // set when a Mach Hello carried its trailing extension fields (not on the wire itself)
+	mach_streams: bool,    // this tree's current Mach stream formats (rope, glide roll, shuriken); a marker in the Hello
 }
 
 msg_hello :: proc(b: ^Buffer, m: ^Msg_Hello) {

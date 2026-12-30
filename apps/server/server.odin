@@ -198,7 +198,7 @@ server_init :: proc(sv: ^Server, options: Options) -> bool {
 		sv.settings.deathmatch_time_limit = sv.settings.time_limit
 	}
 	if options.gather do gather_tune_settings(&sv.settings)
-	protocol_tune_settings(&sv.settings, options.protocol)
+	protocol_tune_settings(&sv.settings, options.protocol, options.gather)
 	sv.game = new(game.Game)
 	sv.streams = new([MAX_PLAYERS]net.Server_Stream)
 	if !game.game_init(sv.game, sv.settings, authority = true) {
@@ -510,12 +510,19 @@ bot_say :: proc(user: rawptr, slot: game.Soldier_Id, text: string) {
 }
 
 // Mach's v0.14.0 wire and simulation have no rope, glide roll, shuriken or lightsaber.
-// A Mach server leaves them off so an old client and this tree's client play the same.
-protocol_tune_settings :: proc(settings: ^game.Game_Settings, protocol: net.Protocol) {
+// A Mach gather server gives this tree's current clients rope, glide roll and shuriken
+// in its extended streams; the lightsaber stays off. Its Hello check requires that
+// current client, and v0.14.0 clients could not sign in to a gather anyway. Any other
+// Mach server keeps all four off, so an old client and this tree's play the same game.
+protocol_tune_settings :: proc(settings: ^game.Game_Settings, protocol: net.Protocol, gather: bool) {
 	if protocol != .Mach do return
-	settings.rope = false
-	settings.downroll = false
-	settings.guns_off += {.Shuriken, .Lightsaber}
+	if !gather {
+		settings.rope = false
+		settings.downroll = false
+		settings.guns_off += {.Shuriken, .Lightsaber}
+		return
+	}
+	settings.guns_off += {.Lightsaber}
 }
 
 // What a query is told: the game being played and who is in it.

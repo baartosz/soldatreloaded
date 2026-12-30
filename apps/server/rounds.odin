@@ -108,7 +108,7 @@ round_start :: proc(sv: ^Server, map_name: string) -> bool {
 			continue
 		}
 		if !player.joined do continue
-		net.server_stream_init(&sv.streams[i], sv.round, sv.options.protocol)
+		net.server_stream_init(&sv.streams[i], sv.round, sv.options.protocol, player.mach_streams)
 		place(sv, slot)
 		tell_map(sv, player.peer)
 	}

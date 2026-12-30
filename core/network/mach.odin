@@ -16,6 +16,18 @@ import "../utils"
 
 MACH_EXT_RAW_KIND :: u32(0) // a Mach extension packet's kind in four bits
 
+// The current Mach client marks its extended Hello with wire weapon numbers v0.14.0
+// never used. Its primary is always the fists at Hello, so that field can carry the
+// capability marker; old servers map the unknown number to the fists, unchanged. The
+// secondary can then carry a shuriken, which v0.14.0's wire numbers have no place for.
+MACH_HELLO_STREAMS :: res.Weapon(17)
+MACH_HELLO_SHURIKEN :: res.Weapon(18)
+
+// A current Mach server's Map extension carries this in its hostname instead of the
+// server's: the old client ignores it, and this tree's client reads it as "extended
+// stream formats are supported". The old Map message still carries the real hostname.
+MACH_EXT_STREAMS_MARKER :: "SR-MACH-EXT-STREAMS"
+
 // The fields of the v0.14.0 wire, built from the current tables by dropping what was
 // added since. Field order is the structs' own, which is v0.14.0's order.
 MACH_SOLDIER_OWNED_FIELDS: Field_Table
@@ -402,20 +414,20 @@ mach_msg_hello :: proc(b: ^Buffer, m: ^Msg_Hello, extended: bool) {
 		mach_look_to_wire(&look, &m.look)
 		fields_serialize(b, MACH_LOOK_FIELDS, &look, nil)
 	}
-	primary := m.primary
-	secondary := m.secondary
+	primary_wire, secondary_wire: res.Weapon
 	if b.reading {
-		lookup: res.Weapon
-		net_enum(b, &lookup)
-		primary = mach_weapon_from_wire(lookup)
-		net_enum(b, &lookup)
-		secondary = mach_weapon_from_wire(lookup)
-		m.primary, m.secondary = primary, secondary
+		net_enum(b, &primary_wire)
+		net_enum(b, &secondary_wire)
 	} else {
-		lookup := mach_weapon_to_wire(primary)
-		net_enum(b, &lookup)
-		lookup = mach_weapon_to_wire(secondary)
-		net_enum(b, &lookup)
+		if extended {
+			primary_wire = MACH_HELLO_STREAMS if m.primary == .Punch else mach_weapon_to_wire(m.primary)
+			secondary_wire = MACH_HELLO_SHURIKEN if m.secondary == .Shuriken else mach_weapon_to_wire(m.secondary)
+		} else {
+			primary_wire = mach_weapon_to_wire(m.primary)
+			secondary_wire = mach_weapon_to_wire(m.secondary)
+		}
+		net_enum(b, &primary_wire)
+		net_enum(b, &secondary_wire)
 	}
 	net_string(b, &m.hwid)
 	if b.reading {
@@ -428,11 +440,17 @@ mach_msg_hello :: proc(b: ^Buffer, m: ^Msg_Hello, extended: bool) {
 			net_bool(b, &m.queue_only)
 			if b.bad do m.gear = .Jets
 			m.mach_extended = true
+			m.mach_streams = primary_wire == MACH_HELLO_STREAMS
+			m.primary = .Punch if m.mach_streams else mach_weapon_from_wire(primary_wire)
+			m.secondary = .Shuriken if m.mach_streams && secondary_wire == MACH_HELLO_SHURIKEN else mach_weapon_from_wire(secondary_wire)
 		} else {
 			m.gear = .Jets
 			m.token = {}
 			m.queue_only = false
 			m.mach_extended = false
+			m.mach_streams = false
+			m.primary = mach_weapon_from_wire(primary_wire)
+			m.secondary = mach_weapon_from_wire(secondary_wire)
 		}
 	} else if extended {
 		m.mach_extended = true

@@ -365,4 +365,10 @@ v0.14.0 client drops as Invalid. The server and client expose one API to the res
 the tree (`net.protocol_send_message`, `net.protocol_build_message`,
 `net.mach_to_nms_message`), so the simulation and all message handlers are shared.
 The streams (`stream.odin`, `stream_client.odin`, `stream_server.odin`) take the
-protocol and use the matching field tables and word codec.
+protocol and use the matching field tables and word codec. A current Mach client marks
+its stream capability in the extended Mach Hello's primary field (v0.14.0's wire number
+17, which old servers map to the fists); the server then gives it the current NMS
+stream bodies and words, while a plain Mach client keeps v0.14.0's stream tables. The
+server marks that mode in the hostname of its Map extension (old clients ignore the
+extension's hostname), so the client knows which stream format to use before opening
+the round.

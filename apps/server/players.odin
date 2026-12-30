@@ -45,6 +45,7 @@ Player :: struct {
 	muted:          bool,     // its chat reaches nobody (the config's mutes)
 	hwid:           net.Hwid, // its machine's hardware ID, as its Hello said it; empty for none
 	mach_extended:  bool,     // a Mach client that sends the current extensions (this tree's client)
+	mach_streams:   bool,     // a current Mach client: rope, glide roll and shuriken ride its extended streams
 	account_id:     i64,      // its platform account; 0 for a guest on a public server
 	account_name:   net.Name, // the account's username (without clan tag), for profile links
 	mmr:            i32,      // the account's MMR, as the gather balances and updates it
@@ -123,10 +124,19 @@ peer_mach_extended :: proc(sv: ^Server, peer: net.Peer) -> bool {
 	return false
 }
 
+// Whether this peer's Mach streams carry the current formats (rope, glide roll,
+// shuriken). Its Map extension says so to the client.
+peer_mach_streams :: proc(sv: ^Server, peer: net.Peer) -> bool {
+	for &player in sv.players {
+		if player.peer == peer && peer != nil do return player.mach_streams
+	}
+	return false
+}
+
 // One message to a peer by this server's protocol.
 server_send_message :: proc(sv: ^Server, peer: net.Peer, kind: net.Msg_Kind, routine: proc(b: ^net.Buffer, m: ^$M), m: ^M) -> bool {
 	extended := peer_mach_extended(sv, peer)
-	return net.protocol_send_message(sv.options.protocol, extended, peer, kind, routine, m)
+	return net.protocol_send_message(sv.options.protocol, extended, peer, kind, routine, m, peer_mach_streams(sv, peer))
 }
 
 // Bytes already built for this server's protocol (the streams).
@@ -339,6 +349,13 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 		deny(sv, peer, reason)
 		return
 	}
+	// A Mach gather server's rope, glide roll and shuriken need the current stream
+	// formats. The account sign-in already keeps v0.14.0 clients out; a current client
+	// from before these formats is told to update rather than play without them.
+	if sv.gather.enabled && !sv.gather.lobby && sv.options.protocol == .Mach && !m.mach_streams {
+		deny(sv, peer, "this Mach gather server needs the current client; update the game")
+		return
+	}
 	if _, said := slot_of(sv, peer); said do return // said hello twice
 	host := net.peer_address(peer)
 	if ban, banned := lists.lists_banned(&sv.lists, host, utils.short_string_text(&hwid), time.to_unix_seconds(time.now())); banned {
@@ -369,6 +386,7 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 
 	player := &sv.players[slot]
 	mach_extended := m.mach_extended
+	mach_streams := m.mach_streams
 	if reconnecting {
 		// The gather has held this seat and team for the disconnected account.
 		player.peer = peer
@@ -380,9 +398,10 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 		player.muted = lists.lists_muted(&sv.lists, host, utils.short_string_text(&hwid))
 		player.kick_why = .None
 		player.mach_extended = mach_extended
+		player.mach_streams = mach_streams
 		player.messages, player.flood_warnings, player.chat_warnings = 0, 0, 0
 	} else {
-		player^ = {peer = peer, joined = true, hwid = hwid, mach_extended = mach_extended, admin = lists.lists_admin(&sv.lists, host), muted = lists.lists_muted(&sv.lists, host, utils.short_string_text(&hwid))}
+		player^ = {peer = peer, joined = true, hwid = hwid, mach_extended = mach_extended, mach_streams = mach_streams, admin = lists.lists_admin(&sv.lists, host), muted = lists.lists_muted(&sv.lists, host, utils.short_string_text(&hwid))}
 	}
 	player.voice_mic_muted = false
 	player.voice_deafened = false
@@ -408,7 +427,7 @@ hello :: proc(sv: ^Server, peer: net.Peer, e: ^net.Event) {
 		player.chose_team = true
 		player.team = .None
 	}
-	net.server_stream_init(&sv.streams[slot], sv.round, sv.options.protocol)
+	net.server_stream_init(&sv.streams[slot], sv.round, sv.options.protocol, mach_streams)
 	sv.streams[slot].event_ack = net.wire_queue_present(&sv.words) // what happened before it came is nobody's news
 	soldier := &sv.game.world.soldiers[slot]
 	soldier.player.look = m.look

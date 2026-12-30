@@ -46,7 +46,9 @@ session_open :: proc(s: ^Session, data_dir := game.DATA_DIR, protocol := network
 	if protocol == .Mach do weapons = res.GATHER_WEAPONS
 	if !server.server_init(s.sv, {config = &s.config, data_dir = data_dir, first_map = "ctf_Ash", weapons = weapons, protocol = protocol}) do return false
 	if !online.line_init(&s.n) do return false
-	hello := network.Msg_Hello{primary = .AK74, secondary = .Knife}
+	primary := res.Weapon.AK74
+	if protocol == .Mach do primary = .Punch // the current client's stream-capability marker
+	hello := network.Msg_Hello{primary = primary, secondary = .Knife}
 	utils.short_string_set(&hello.name, "Tester")
 	online.line_connect(&s.n, fmt.tprintf("127.0.0.1:%d", PORT), hello, protocol)
 	return true

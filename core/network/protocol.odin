@@ -1,5 +1,7 @@
 package network
 
+import "../utils"
+
 // Sending and receiving by protocol. The current wire (NMS) is what the rest of this
 // package already does; Mach builds v0.14.0's layouts and wraps current-only messages
 // in extension packets for this tree's client.
@@ -49,6 +51,7 @@ protocol_send_message :: proc(
 	kind: Msg_Kind,
 	routine: proc(b: ^Buffer, m: ^$M),
 	m: ^M,
+	streams := false,
 ) -> bool {
 	if protocol == .NMS do return net_send_message(peer, kind, routine, m)
 	// Mach.
@@ -69,8 +72,13 @@ protocol_send_message :: proc(
 		if ok && extended && kind == .Map {
 			// The current Map's extra fields, after the old Map it extends.
 			inner: [MTU - 1]u8
-			map_msg := (^Msg_Map)(rawptr(m))
-			nms := build(inner[:], .Mach_Map_Info, msg_map, map_msg)
+			// The extension's hostname is this tree's stream-capability marker: the old
+			// client ignores it, and current clients use it to pick the stream format
+			// this server's Hello recognized. Only a peer whose streams are current gets
+			// it; the old Map above always has the real hostname.
+			map_msg := (^Msg_Map)(rawptr(m))^
+			if streams do utils.short_string_set(&map_msg.hostname, MACH_EXT_STREAMS_MARKER)
+			nms := build(inner[:], .Mach_Map_Info, msg_map, &map_msg)
 			if nms != nil {
 				out: [MTU]u8
 				wrapped := mach_wrap_extension(out[:], nms)

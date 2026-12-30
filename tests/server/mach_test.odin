@@ -39,7 +39,12 @@ mc_open :: proc(c: ^Mc_Client, name: string, extended: bool) -> bool {
 }
 
 mc_hello :: proc(c: ^Mc_Client) {
-	hello := net.Msg_Hello{version = net.MACH_VERSION, primary = .AK74, secondary = .Knife, hwid = utils.short_string(11, "0123456789A")}
+	primary := res.Weapon.AK74
+	if c.extended {
+		// The current client marks its extended Mach streams in the Hello's primary.
+		primary = .Punch
+	}
+	hello := net.Msg_Hello{version = net.MACH_VERSION, primary = primary, secondary = .Knife, hwid = utils.short_string(11, "0123456789A")}
 	utils.short_string_set(&hello.name, c.name)
 	net.protocol_send_message(.Mach, c.extended, c.link.peer, .Hello, net.msg_hello, &hello)
 }
@@ -150,7 +155,8 @@ mach_server_handshake_and_extensions :: proc(t: ^testing.T) {
 	testing.expect(t, !modern.info.rope && !modern.info.downroll, "no rope or glide roll on Mach")
 	testing.expect(t, .Shuriken in modern.info.guns_off && .Lightsaber in modern.info.guns_off, "no shuriken or lightsaber on Mach")
 	testing.expect_value(t, utils.short_string_text(&modern.map_msg.map_name), "ctf_Ash")
-	testing.expect_value(t, utils.short_string_text(&modern.info.hostname), "Mach Test")
+	testing.expect_value(t, utils.short_string_text(&modern.map_msg.hostname), "Mach Test")
+	testing.expect_value(t, utils.short_string_text(&modern.info.hostname), net.MACH_EXT_STREAMS_MARKER)
 	testing.expect(t, modern.weapons_msg.weapons[.Frag_Grenade].ammo != 0, "the old weapon numbering mapped")
 
 	// A query says v0.14.0's version.
