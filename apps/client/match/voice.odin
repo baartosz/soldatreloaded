@@ -190,12 +190,19 @@ voice_tick :: proc(match: ^Match, config: ^res.Client_Config, sounds: ^sound.Sou
 	}
 	// What the others said, into the voice output. With voice chat off the frames are
 	// still taken and dropped, so none waits to play when it is turned back on.
+	names: [sim.MAX_PLAYERS]string
+	names_ready := false
 	for _ in 0 ..< VOICE_HEAR_PER_TICK {
 		voice, ok := online.line_take_voice(n)
 		if !ok do break
 		if mode == .Off || match.voice_deafened do continue
 		if match.voice_muted[int(voice.slot)] do continue
-		sound.voice_hear(sounds, int(voice.slot), voice.data[:])
+		if !names_ready {
+			names = soldier_names(match)
+			names_ready = true
+		}
+		player_volume := res.voice_companion_volume(config, names[int(voice.slot)])
+		sound.voice_hear(sounds, int(voice.slot), voice.data[:], player_volume)
 		if clip_voice do clips_voice_mix(&match.clips, match.clips.ticks, int(voice.slot) + 1, voice.data[:])
 	}
 }

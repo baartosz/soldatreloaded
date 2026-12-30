@@ -90,6 +90,8 @@ Match :: struct {
 	voice_self_muted: bool, // Shift+F1: my microphone is not sent
 	voice_deafened: bool, // Shift+F5: neither my microphone nor others' voices are active
 	voice_muted: [sim.MAX_PLAYERS]bool, // Shift+F2/F3/F4: companions whose voice is not played
+	voice_companion_drag_plus_one: u8, // 0 none, else the roster slot being adjusted by the vote screen's slider
+	config_dirty: bool, // a voice preference changed this frame: save the client config
 	voice_status_sent: bool, // my current voice state was sent to the live server
 	voice_status_mic_muted: bool,
 	voice_status_deafened: bool,

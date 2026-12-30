@@ -398,7 +398,14 @@ update :: proc(client: ^Client, dt: f32) {
 		}
 		if !handled && !client.widget.active {
 			ticks := ticks_owed(client, dt * f32(match.match_pace(screen)))
-			switch request in match.match_update(screen, client.config, &client.sound, ticks, tick_fraction(client), dt, held) {
+			result := match.match_update(screen, client.config, &client.sound, ticks, tick_fraction(client), dt, held)
+			// A per-teammate voice slider saves when its drag ends; write it before handling
+			// a request that may leave (and free) the match.
+			if screen.config_dirty {
+				config_save(client.config)
+				screen.config_dirty = false
+			}
+			switch request in result {
 			case match.Open_Settings:
 				settings_open(client, .Gather if request.gather else .Settings)
 			case match.Leave:

@@ -786,17 +786,18 @@ voice_engine_take :: proc(v: ^Voice_Engine, out: ^[network.VOICE_FRAME_BYTES]u8)
 	return true
 }
 
-// One 20 ms frame heard from the player in `slot`: scaled by the volume and queued in
-// that player's ring for the playback callback to mix. A frame the ring has no room for
-// (the output stalled) is dropped.
-voice_engine_hear :: proc(v: ^Voice_Engine, slot: int, data: []u8) {
+// One 20 ms frame heard from the player in `slot`: scaled by the global output volume
+// and the player's own level (0 to 200, 100 as it is), and queued in that player's ring
+// for the playback callback to mix. A frame the ring has no room for (the output
+// stalled) is dropped.
+voice_engine_hear :: proc(v: ^Voice_Engine, slot: int, data: []u8, player_volume: i32 = 100) {
 	if !v.initialized || !v.play_open || slot < 0 || slot >= len(v.slots) do return
 	if len(data) != network.VOICE_FRAME_BYTES do return
 	s := &v.slots[slot]
 	write := sync.atomic_load_explicit(&s.write, .Relaxed)
 	read := sync.atomic_load_explicit(&s.read, .Acquire)
 	if write - read + u32(network.VOICE_FRAME_SAMPLES) > u32(VOICE_PLAY_RING) do return
-	vol := v.volume
+	vol := clamp(v.volume, 0, 100) * clamp(player_volume, 0, 200) / 100
 	for i in 0 ..< network.VOICE_FRAME_SAMPLES {
 		sample := i16(u16(data[2 * i]) | (u16(data[2 * i + 1]) << 8))
 		s.samples[(write + u32(i)) & VOICE_PLAY_MASK] = voice_scale(sample, vol)
@@ -932,9 +933,10 @@ voice_capture :: proc(s: ^Sound, out: ^[network.VOICE_FRAME_BYTES]u8) -> bool {
 	return voice_engine_take(&s.voice, out)
 }
 
-// A 20 ms frame heard from the player in `slot`, to mix into the voice output.
-voice_hear :: proc(s: ^Sound, slot: int, data: []u8) {
-	voice_engine_hear(&s.voice, slot, data)
+// A 20 ms frame heard from the player in `slot`, to mix into the voice output at the
+// player's level (0 to 200, 100 as it is).
+voice_hear :: proc(s: ^Sound, slot: int, data: []u8, player_volume: i32 = 100) {
+	voice_engine_hear(&s.voice, slot, data, player_volume)
 }
 
 // The match is left: drop what was captured and what was queued to play.

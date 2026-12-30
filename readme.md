@@ -246,7 +246,10 @@ stock Soldat 1:1 with no map-scale compensation. The fight starts with everyone
   banner and console line say when you move into the **team voice channel** and when you
   return to the **waiting-room voice channel** (and on a public CTF round's start and end).
   The gather
-  vote screen shows teams, captains and a mic beside active voice speakers. The shared
+  vote screen shows teams, captains and a mic beside active voice speakers, and a **VOICE**
+  slider (0–200%) beside each of your own teammates' names: 100% is their normal level,
+  0% silences them and 200% doubles them on top of your voice output volume; the level
+  is saved by player name. The shared
   pause overlay notes the 45-second auto-unpause. A **Social** page above Customize shows friends
   (with direct messages), your clan and roster, and faction chat. The game opens on
   **News** (the week's news and the clip of the week); **Clips** lists your saved clips
@@ -396,7 +399,9 @@ the in-game **Gather** tab (Esc → Settings → Gather) holds the queue, friend
 and the WAITING SERVERS shortcuts, and Escape → Exit to menu leaves a dedicated waiting
 server while preserving the queue. **Voice chat** is native in the game on public and
 gather servers: configure off, push-to-talk or open mic, devices, mic gain and voice
-volume in the Settings **Voice** tab; push-to-talk holds `n` by default. Everyone joined
+volume in the Settings **Voice** tab; push-to-talk holds `n` by default. During a gather's
+map vote, drag the **VOICE** slider beside each teammate's name (0–200%, saved by player
+name) to hear that teammate quieter or louder on top of the global voice volume. Everyone joined
 hears you in the gather waiting room and on the dedicated waiting servers (Super Soldat
 Mates and deathmatch), while in team games and active gathers only your teammates do.
 Normal game sound still uses the system default output, and voice is live

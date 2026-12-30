@@ -801,6 +801,7 @@ The client's **Settings → Voice** tab controls it. The config fields and defau
 | `voice.input_gain` | Microphone gain, 0–200% | `100` |
 | `voice.input_sensitivity` | Microphone sensitivity gate, 0–100%: 100 sends everything, 0 only the loudest speech (75 lets normal speech through while cutting quiet background) | `75` |
 | `voice.output_volume` | Other players' voices, 0–100% | `80` |
+| `voice.companion_volumes` | Per-teammate levels, by the roster's displayed name in any case: 0–200% each, 100 normal. Set by the map-vote sliders | empty |
 
 The tab lists the current input and output devices, lets you refresh them, and says
 plainly where the push-to-talk key lives. **Test microphone** starts/stops a local
@@ -818,6 +819,16 @@ defaults to **`n`**. It is read as a key, so pause, an open menu and the chat pr
 not block it, and it does not take a key from chat. It also keeps working while Super Soldat Mates owns
 this player's screen. Voice is not sent offline, in demos, or before the server's `Welcome`.
 
+**Per-teammate volume.** During a gather's map vote, the vote roster shows a **VOICE**
+slider beside each of your own teammates' names (not your own, and not the other team's),
+from 0% to 200%: 0% silences that teammate, 100% is their normal level and 200% doubles
+them. The slider applies to their received voice frames on top of `voice.output_volume`,
+so 200% at the default output of 80% is 160% of their original level. It is saved in
+`voice.companion_volumes` by the player's roster name in any case, and stays in effect
+after the vote and in later matches. This is a client-side gain only: no server message
+or wire-protocol change carries it, so current clients on both NMS and Mach support it.
+The fixed mute keys below are separate and still take precedence.
+
 **Mute keys.** The same **TALK** group has five voice commands: `Shift+F1` toggles your
 own microphone (silence sending, keep hearing), `Shift+F2` and `Shift+F3` toggle the
 first and second companion in your voice channel (teammates in a team game or gather, the
@@ -828,7 +839,8 @@ The F1 scoreboard shows a mic/deafen icon for a player's self-reported status in
 your own local mute of someone is red on your screen only. The gather vote screen shows each player's team and captain: Alpha uses red,
 Bravo uses blue, and only a captain's `(C)` marker uses that team's color. A green microphone
 beside anyone whose voice frames are arriving; activity fades after half a second
-without frames.
+without frames. Beside your own teammates' names it also shows the **VOICE 0-200%**
+sliders described above.
 
 ### Channels and the server relay
 

@@ -159,6 +159,60 @@ monitor_frames :: proc(value: i16) -> [network.VOICE_FRAME_SAMPLES]i16 {
 	return frames
 }
 
+@(private = "file")
+monitor_frame_bytes :: proc(value: i16) -> [network.VOICE_FRAME_BYTES]u8 {
+	frame: [network.VOICE_FRAME_BYTES]u8
+	sample := u16(value)
+	for i in 0 ..< network.VOICE_FRAME_SAMPLES {
+		frame[2 * i] = u8(sample)
+		frame[2 * i + 1] = u8(sample >> 8)
+	}
+	return frame
+}
+
+// The playback callback's output for two frames heard from the player in slot 0, after
+// the global and per-player volume have been applied.
+@(private = "file")
+heard_output :: proc(global_volume, player_volume: i32, value: i16) -> [network.VOICE_FRAME_SAMPLES]i16 {
+	v: Voice_Engine
+	v.initialized = true
+	v.play_open = true
+	v.volume = global_volume
+	v.slots = make([]Voice_Slot, 1)
+	defer delete(v.slots)
+	frame := monitor_frame_bytes(value)
+	voice_engine_hear(&v, 0, frame[:], player_volume)
+	voice_engine_hear(&v, 0, frame[:], player_volume)
+	out: [network.VOICE_FRAME_SAMPLES]i16
+	monitor_playback(&v, out[:])
+	return out
+}
+
+@(test)
+voice_test_teammate_volume :: proc(t: ^testing.T) {
+	// 100 leaves the player as they sounded; 200 doubles them on top of output_volume.
+	normal := heard_output(100, 100, 1000)
+	for s in normal do testing.expect_value(t, s, i16(1000))
+	loud := heard_output(100, 200, 1000)
+	for s in loud do testing.expect_value(t, s, i16(2000))
+
+	// The global voice output volume still applies: 80% of 200% is 160% of the sample.
+	combined := heard_output(80, 200, 1000)
+	for s in combined do testing.expect_value(t, s, i16(1600))
+	quiet := heard_output(50, 150, 1000)
+	for s in quiet do testing.expect_value(t, s, i16(750))
+
+	// 0 silences the player; their level clamps to 0..200; a loud 200% frame clips.
+	silent := heard_output(100, 0, 1000)
+	for s in silent do testing.expect_value(t, s, i16(0))
+	clamped_high := heard_output(100, 250, 1000)
+	for s in clamped_high do testing.expect_value(t, s, i16(2000))
+	clamped_low := heard_output(100, -10, 1000)
+	for s in clamped_low do testing.expect_value(t, s, i16(0))
+	clipped := heard_output(100, 200, 30000)
+	for s in clipped do testing.expect_value(t, s, i16(32767))
+}
+
 @(test)
 voice_test_monitor_ring :: proc(t: ^testing.T) {
 	v: Voice_Engine

@@ -235,7 +235,7 @@ config_marshalers_init :: proc "contextless" () {
 	register(Eyewear, marshal_enum, unmarshal_eyewear)
 	register(f32, marshal_f32) // read as the package reads it
 	register(map[string]string, marshal_string_map) // read as the package reads it
-	for id in ([?]typeid{[]string, []Admin_Entry, []Ban_Entry, []Mute_Entry}) {
+	for id in ([?]typeid{[]string, []Companion_Volume, []Admin_Entry, []Ban_Entry, []Mute_Entry}) {
 		register(id, marshal_list) // read as the package reads it
 	}
 }

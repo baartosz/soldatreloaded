@@ -273,8 +273,19 @@ Voice_Mode :: enum {
 
 // Voice chat: whether it is on and how it is used, the microphone and the voice output's
 // devices (by their names as the Voice settings list them; "" for the system's default),
-// the microphone's gain and the voices' volume. Voice output has a device of its own; the
-// game's own sounds stay on the system's default.
+// the microphone's gain, the voices' volume and the per-teammate levels. Voice output has
+// a device of its own; the game's own sounds stay on the system's default.
+VOICE_COMPANION_DEFAULT :: 100
+VOICE_COMPANION_MAX :: 200
+
+// One teammate's voice level, by the name the gather roster shows (a repeated name is
+// adjusted for both players). 100 is the normal sound; 0 silences them and 200 doubles
+// their voice on top of output_volume.
+Companion_Volume :: struct {
+	name:   string,
+	volume: i32,
+}
+
 Voice_Settings :: struct {
 	mode:          Voice_Mode `jsoncomment:"off (microphone and voice output both disabled); listen_only (hear others, microphone disabled); push_to_talk (hold the key bound to +voice, n by default, to speak); or open (your microphone is always on). In the lobby, waiting room and deathmatch everyone hears you; during team games and gathers only your teammates do"`,
 	input_device:  string `jsoncomment:"the microphone's name, as the Voice settings list it; empty for the system's default"`,
@@ -282,6 +293,7 @@ Voice_Settings :: struct {
 	input_gain:    i32 `jsoncomment:"the microphone's gain, percent: 0 to 200, 100 as it is"`,
 	input_sensitivity: i32 `jsoncomment:"how quiet a sound from the microphone still reaches the others, 0 to 100: 100 transmits everything (the quietest background included), 0 only the loudest speech; the microphone's gain is applied on top"`,
 	output_volume: i32 `jsoncomment:"the other players' voices' volume, percent: 0 to 100, 80 as it is"`,
+	companion_volumes: []Companion_Volume `jsoncomment:"your per-teammate voice levels, by roster name in any case, 0 to 200: 100 as it is (the normal sound), 200 twice as loud on top of output_volume, 0 silent. Set them while a gather's map vote is on screen"`,
 }
 
 // The kinds of sound a player sets the loudness of, each its own (Sound_Levels): each gun's
@@ -400,6 +412,36 @@ Network_Settings :: struct {
 // Remember the last gather server joined, in the config's own arena.
 client_config_set_gather_last :: proc(config: ^Client_Config, address: string) {
 	config.network.gather_last = strings.clone(address, virtual.arena_allocator(&config.arena))
+}
+
+// voice_companion_volume is the saved level for a player's roster name, 0 to 200, 100
+// when none is set. Names match in any case, as the chat mutes do.
+voice_companion_volume :: proc(config: ^Client_Config, name: string) -> i32 {
+	if config == nil || name == "" do return VOICE_COMPANION_DEFAULT
+	for entry in config.voice.companion_volumes {
+		if strings.equal_fold(entry.name, name) do return clamp(entry.volume, 0, VOICE_COMPANION_MAX)
+	}
+	return VOICE_COMPANION_DEFAULT
+}
+
+// voice_set_companion_volume saves one player's level, clamped to 0..200. The name is
+// stored as the roster shows it; a change of case still updates the same entry.
+voice_set_companion_volume :: proc(config: ^Client_Config, name: string, volume: i32) {
+	if config == nil || name == "" do return
+	level := clamp(volume, 0, VOICE_COMPANION_MAX)
+	for i in 0 ..< len(config.voice.companion_volumes) {
+		entry := &config.voice.companion_volumes[i]
+		if strings.equal_fold(entry.name, name) {
+			entry.volume = level
+			return
+		}
+	}
+	if level == VOICE_COMPANION_DEFAULT do return
+	arena := virtual.arena_allocator(&config.arena)
+	next := make([]Companion_Volume, len(config.voice.companion_volumes) + 1, arena)
+	copy(next, config.voice.companion_volumes)
+	next[len(config.voice.companion_volumes)] = {name = strings.clone(name, arena), volume = level}
+	config.voice.companion_volumes = next
 }
 
 // Your account: the username and session token the client keeps between starts. The

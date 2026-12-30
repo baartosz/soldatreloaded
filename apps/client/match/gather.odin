@@ -633,8 +633,30 @@ gather_draw_accept :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
 	gather_draw_pointer(match, u)
 }
 
+// The map-vote panel is wide enough for each teammate's name and voice slider; the map
+// buttons below still fit three across.
+GATHER_VOTE_W :: 540
+GATHER_VOICE_SLIDER_W :: 56
+GATHER_VOICE_VALUE_W :: 28
+GATHER_VOICE_GAP :: 4
+GATHER_VOICE_NAME_GAP :: 6
+GATHER_VOICE_MIC_ROOM :: 14
+GATHER_VOICE_HIT_PAD :: 6
+GATHER_VOICE_HEADING :: "VOICE 0-200%"
+
+// The pieces of one teammate's slider: the track (x0..x1) and knob at `cy`, and the
+// clickable row around it, which also takes the percentage at the column's right.
+Gather_Voice_Slider :: struct {
+	x0, x1: f32,
+	cy:     f32,
+	hit_x:  f32,
+	hit_y:  f32,
+	hit_w:  f32,
+	hit_h:  f32,
+}
+
 gather_vote_rect :: proc(view_w: f32) -> (x, y, w, h: f32) {
-	w = 392
+	w = GATHER_VOTE_W
 	x = clamp(view_w - w - 23, 0, view_w - w)
 	// The top clears the voice-channel notice's place (top-centre, 4..36) so entering
 	// the team channel at the vote does not cover the vote's own heading.
@@ -645,6 +667,46 @@ gather_vote_rect :: proc(view_w: f32) -> (x, y, w, h: f32) {
 gather_vote_roster_top :: proc(view_w: f32) -> f32 {
 	_, y, _, _ := gather_vote_rect(view_w)
 	return y + 92
+}
+
+// A roster column's left edge, width and heading row. Alpha is the left column and Bravo
+// the right, as gather_draw_vote_roster draws them.
+@(private = "file")
+gather_vote_roster_col :: proc(view_w: f32, side: net.Gather_Side) -> (cx, col_w, top: f32) {
+	px, _, pw, _ := gather_vote_rect(view_w)
+	col_w = (pw - 36) / 2
+	cx = px + 14 + (0 if side == .Alpha else 1) * (col_w + 8)
+	top = gather_vote_roster_top(view_w)
+	return
+}
+
+// One teammate's slider in the roster: row 0 is the first name under the heading. The
+// track sits beside the name, followed by its percentage at the column's right edge.
+@(private = "file")
+gather_vote_voice_slider :: proc(view_w: f32, side: net.Gather_Side, row: int) -> (s: Gather_Voice_Slider) {
+	cx, col_w, top := gather_vote_roster_col(view_w, side)
+	row_y := top + 15 + f32(row) * 17
+	s.x1 = cx + col_w - GATHER_VOICE_VALUE_W - GATHER_VOICE_GAP
+	s.x0 = s.x1 - GATHER_VOICE_SLIDER_W
+	s.cy = row_y + 8
+	s.hit_x = s.x0 - GATHER_VOICE_HIT_PAD
+	s.hit_y = row_y
+	s.hit_w = cx + col_w - s.hit_x
+	s.hit_h = 16
+	return
+}
+
+// The roster row an entry sits in, within its own team's column: entries of the other
+// team don't count.
+@(private = "file")
+gather_vote_roster_row :: proc(state: ^net.Msg_Gather_State, index: int) -> int {
+	if index < 0 || index >= int(state.roster_count) do return 0
+	team := state.roster[index].team
+	row := 0
+	for i in 0 ..< index {
+		if state.roster[i].team == team do row += 1
+	}
+	return row
 }
 
 gather_vote_button_rect :: proc(view_w: f32, index: int) -> (x, y, w, h: f32) {
@@ -866,6 +928,54 @@ gather_take_click :: proc(match: ^Match) {
 	match.input.pressed -= {.Fire}
 }
 
+// The teammate slider under `point`, if any. Only this player's teammates (not this
+// player) have one, and only the first three roster rows are drawn.
+@(private = "file")
+gather_vote_voice_at :: proc(match: ^Match, state: ^net.Msg_Gather_State, point: [2]f32, view_w: f32) -> (slot: int, ok: bool) {
+	if state.my_team == .None do return 0, false
+	for i in 0 ..< int(state.roster_count) {
+		entry := &state.roster[i]
+		if entry.team != state.my_team || int(entry.slot) == int(match.me) do continue
+		row := gather_vote_roster_row(state, i)
+		if row >= 3 do continue
+		s := gather_vote_voice_slider(view_w, entry.team, row)
+		if gather_inside(point, s.hit_x, s.hit_y, s.hit_w, s.hit_h) do return int(entry.slot), true
+	}
+	return 0, false
+}
+
+// The roster entry a slider's slot belongs to, and the row its column draws it in.
+@(private = "file")
+gather_vote_voice_target :: proc(state: ^net.Msg_Gather_State, slot: int) -> (entry: ^net.Gather_Roster_Entry, row: int, ok: bool) {
+	for i in 0 ..< int(state.roster_count) {
+		if int(state.roster[i].slot) == slot {
+			entry = &state.roster[i]
+			row = gather_vote_roster_row(state, i)
+			ok = true
+			return
+		}
+	}
+	return
+}
+
+// A held slider sets its player's level from the pointer along the track: the left end
+// is 0%, the right end 200%. The player is keyed by the roster's displayed name.
+@(private = "file")
+gather_vote_voice_drag_update :: proc(match: ^Match) {
+	state := &match.line.gather
+	slot := int(match.voice_companion_drag_plus_one) - 1
+	entry, row, ok := gather_vote_voice_target(state, slot)
+	if !ok || state.my_team == .None || entry.team != state.my_team || entry.team == .None ||
+	   int(entry.slot) == int(match.me) || row >= 3 {
+		match.voice_companion_drag_plus_one = 0
+		match.config_dirty = true
+		return
+	}
+	s := gather_vote_voice_slider(match.camera.view.x, entry.team, row)
+	t := clamp((match.input.cursor.x - s.x0) / (s.x1 - s.x0), 0, 1)
+	res.voice_set_companion_volume(match.config, utils.short_string_text(&entry.name), i32(t * 200 + 0.5))
+}
+
 // Whether the public queue's limbo popup is up over this match: the player is queued in
 // limbo and no menu or settings page covers it.
 match_limbo_popup_active :: proc(match: ^Match) -> bool {
@@ -940,6 +1050,12 @@ gather_limbo_draw :: proc(match: ^Match, u: ^ui.Ui) {
 // Called after the frame's keys are gathered; only the queue and map-vote panels have
 // targets. While a map is played the panel is a scoreboard, so it never takes a click.
 gather_panel_input :: proc(match: ^Match) {
+	// A slider drag ends with the mouse button, even if the phase or a menu has taken
+	// the vote screen away. The release saves the preference.
+	if match.voice_companion_drag_plus_one != 0 && !rl.IsMouseButtonDown(.LEFT) {
+		match.voice_companion_drag_plus_one = 0
+		match.config_dirty = true
+	}
 	if match.mode != .Online || match.line == nil do return
 	if match_limbo_popup_active(match) {
 		gather_limbo_input(match)
@@ -968,6 +1084,17 @@ gather_panel_input :: proc(match: ^Match) {
 	if .Team in match.hud.menus.open do hud.menus_show(&match.hud.menus, .Team, false)
 	if gather_waiting_for_play(match) && .Weapons in match.hud.menus.open do hud.menus_show(&match.hud.menus, .Weapons, false)
 	if match.settings || hud.menus_any_open(&match.hud.menus) do return
+	// A slider drag is live while the map vote is up and the mouse is held; anything
+	// else takes the drag away and saves what it last set.
+	if match.voice_companion_drag_plus_one != 0 {
+		if match.line.gather.phase != .Vote {
+			match.voice_companion_drag_plus_one = 0
+			match.config_dirty = true
+		} else {
+			gather_vote_voice_drag_update(match)
+			return
+		}
+	}
 	// 1..9, 0 and Q/W/E/R/T vote for the displayed map, same as a click.
 	if match.line.gather.phase == .Vote && !prompt_up(match) && !match.radio.open {
 		if gather_vote_key(match, &match.line.gather) do return
@@ -1014,6 +1141,14 @@ gather_panel_input :: proc(match: ^Match) {
 	case .Accept:
 		gather_accept_input(match, &state, point, view_w)
 	case .Vote:
+		// A teammate's voice slider is adjustable whoever is voting that map.
+		slot, slider := gather_vote_voice_at(match, &state, point, view_w)
+		if slider {
+			match.voice_companion_drag_plus_one = u8(slot + 1)
+			gather_take_click(match)
+			gather_vote_voice_drag_update(match)
+			return
+		}
 		if !gather_vote_eligible(&state) do return
 		pool, count := gather_vote_visible(&state)
 		for n in 0 ..< count {
@@ -1228,24 +1363,34 @@ gather_draw_mic :: proc(u: ^ui.Ui, x, y: f32, color: rl.Color) {
 // The two teams above the map vote: each captain marked, and a mic beside anyone sending
 // voice right now.
 @(private = "file")
-gather_draw_vote_roster :: proc(u: ^ui.Ui, state: ^net.Msg_Gather_State, x, y, w: f32) {
+gather_draw_vote_roster :: proc(match: ^Match, u: ^ui.Ui, state: ^net.Msg_Gather_State, view_w, x, y, w: f32) {
 	col_w := (w - 36) / 2
+	my_team := state.my_team
+	point := match.input.cursor
 	ui.rect(u, x + 14, y - 8, x + w - 14, y - 7, ui.BORDER_HOT)
 	for side_index in 0 ..< 2 {
 		side := net.Gather_Side.Alpha if side_index == 0 else net.Gather_Side.Bravo
 		cx := x + 14 + f32(side_index) * (col_w + 8)
 		ui.write(u, ui.TINY, gather_team_name(side), {cx, y}, gather_side_color(side))
+		if my_team == side do gather_text_right(u, ui.TINY, GATHER_VOICE_HEADING, cx + col_w, y, ui.MUTED)
 		row := 0
 		for i in 0 ..< int(state.roster_count) {
 			entry := &state.roster[i]
 			if entry.team != side do continue
 			if row >= 3 do break
 			ry := y + 15 + f32(row) * 17
-			name := utils.short_string_text(&entry.name)
+			full_name := utils.short_string_text(&entry.name)
+			name := full_name
+			companion := my_team != .None && entry.team == my_team && int(entry.slot) != int(match.me)
+			slider: Gather_Voice_Slider
 			name_w := col_w - 16
 			marker_w := f32(0)
 			if entry.captain do marker_w = ui.width_of(u, ui.BOLD, "(C)") + 4
 			name_w -= marker_w
+			if companion {
+				slider = gather_vote_voice_slider(view_w, side, row)
+				name_w = max(slider.x0 - GATHER_VOICE_NAME_GAP - cx - marker_w - GATHER_VOICE_MIC_ROOM, 0)
+			}
 			name = gather_fit(u, ui.BOLD, name, name_w)
 			ui.write(u, ui.BOLD, name, {cx, ry}, ui.TEXT)
 			name_end := cx + ui.width_of(u, ui.BOLD, name)
@@ -1255,6 +1400,19 @@ gather_draw_vote_roster :: proc(u: ^ui.Ui, state: ^net.Msg_Gather_State, x, y, w
 			}
 			if entry.voice {
 				gather_draw_mic(u, name_end + 4, ry - 1, ui.GOOD)
+			}
+			if companion {
+				volume := res.voice_companion_volume(match.config, full_name)
+				active := int(match.voice_companion_drag_plus_one) == int(entry.slot) + 1
+				hot := active || gather_inside(point, slider.hit_x, slider.hit_y, slider.hit_w, slider.hit_h)
+				knob_color := ui.TEXT
+				fill_color := gather_side_hot_color(side) if hot else gather_side_color(side)
+				ui.rrect(u, slider.x0, slider.cy - 1.5, slider.x1 - slider.x0, 3, 1.5, ui.TRACK)
+				fill_w := (slider.x1 - slider.x0) * f32(volume) / 200
+				if fill_w > 0 do ui.rrect(u, slider.x0, slider.cy - 1.5, fill_w, 3, 1.5, fill_color)
+				ui.circle(u, slider.x0 + fill_w, slider.cy, 4 if hot else 3.5, knob_color)
+				value_y := ry + (ui.height_of(u, ui.BOLD) - ui.height_of(u, ui.TINY)) / 2
+				gather_text_right(u, ui.TINY, fmt.tprintf("%d%%", volume), cx + col_w, value_y, ui.TEXT if hot else ui.MUTED)
 			}
 			row += 1
 		}
@@ -1309,7 +1467,7 @@ gather_draw_vote :: proc(match: ^Match, u: ^ui.Ui, view_w: f32) {
 		ui.write(u, ui.BODY, gather_fit(u, ui.BODY, text, w - 28), {x + 14, y + 63 + f32(k) * 15}, gather_side_color(side))
 	}
 
-	gather_draw_vote_roster(u, &state, x, gather_vote_roster_top(view_w), w)
+	gather_draw_vote_roster(match, u, &state, view_w, x, gather_vote_roster_top(view_w), w)
 	// Each map: a key badge that is only the hotkey hint, its name, the readable vote
 	// count and a highlight for the leader and for my own vote.
 	leaders := gather_vote_leaders(&state)

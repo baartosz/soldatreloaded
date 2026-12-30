@@ -9,10 +9,11 @@ import "../ui"
 
 // The Settings page's Voice tab: how voice chat is used (off, push to talk, or open), the
 // microphone and voice output devices, the microphone's gain and sensitivity, the
-// voices' volume, the live microphone test, and what the player needs to know: where the
-// push-to-talk key is bound, and who hears them. Voice output is a device of its own; the
-// game's own sounds stay on the system's default (raylib's), which is said plainly here
-// because there is no picker for them.
+// voices' volume, the per-teammate levels set on the gather map vote, the live
+// microphone test, and what the player needs to know: where the push-to-talk key is
+// bound, and who hears them. Voice output is a device of its own; the game's own sounds
+// stay on the system's default (raylib's), which is said plainly here because there is
+// no picker for them.
 //
 // The microphone test plays the microphone straight to the voice output (through the
 // gain, without the sensitivity gate) and sends nothing; it works even with voice chat
@@ -54,6 +55,7 @@ tab_voice :: proc(menu: ^Menu) {
 	ui.slider(k, "Microphone sensitivity", &config.voice.input_sensitivity, 0, 100, 5, "%d%%")
 	voice_note(menu, "0 sends only the loudest speech; 100 sends everything, the quietest background included. 75 lets normal speech through while cutting quiet background; the gain is applied first.")
 	ui.slider(k, "Voice output volume", &config.voice.output_volume, 0, 100, 5, "%d%%")
+	voice_note(menu, "Teammate volume: while a gather's map vote is on screen, drag the VOICE slider beside each teammate's name, 0% to 200% (100% is their normal level). It is saved per player name and applies on top of Voice output volume.")
 
 	ui.section(k, "DEVICES")
 	device_picker(menu, "Microphone", .Input, &config.voice.input_device)
