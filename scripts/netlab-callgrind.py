@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """What a tick of capture the flag costs the server and a client, in instructions: a short
-three on three in the netlab (tests/netlab/cost_test.odin), run under valgrind's callgrind.
+three on three in the netlab (tests/benchmark/cost_test.odin), run under valgrind's callgrind.
 Needs valgrind, which nothing else here does. Takes a minute or two.
 
   scripts/netlab-callgrind.py --keep     before a change: run, and keep it as the "before"
@@ -9,9 +9,12 @@ Needs valgrind, which nothing else here does. Takes a minute or two.
                                          against one kept in another worktree
   scripts/netlab-callgrind.py --report   say again what the last run came to, without running
 
+It fails when a tick's cost isn't EXPECTED_COST, in the test, to the instruction.
+
 The runs are build/netlab/cost and build/netlab/cost-before: report.txt in each is what was
-said of it, and callgrind.out opens in KCachegrind. Compare only runs of the same machine, Odin and flags. The counts are of
-instructions, not time: they don't see the cache, and don't swing with the machine's load.
+said of it, and callgrind.out opens in KCachegrind. Compare only runs of the same machine, Odin
+and flags. The counts are of instructions, not time: they don't see the cache, and don't swing
+with the machine's load.
 """
 import argparse
 import re
@@ -24,6 +27,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 RUN = ROOT / "build/netlab/cost"
 KEPT = ROOT / "build/netlab/cost-before"
+TEST = ROOT / "tests/benchmark/cost_test.odin"
 TOP = 20
 
 
@@ -38,14 +42,14 @@ def run():
     print("building...", flush=True)
     defines = {
         "NETLAB_COST": "true",
-        "ODIN_TEST_NAMES": "netlab_test.cost_ctf",
+        "ODIN_TEST_NAMES": "benchmark_test.cost_ctf",
         "ODIN_TEST_THREADS": "1",
         "ODIN_TEST_TRACK_MEMORY": "false",  # its bookkeeping would be counted
         "ODIN_TEST_FANCY": "false",
         "ODIN_TEST_RANDOM_SEED": "1",
     }
     subprocess.run(
-        ["odin", "build", "tests/netlab", "-build-mode:test", "-o:speed", "-debug", f"-out:{program}"]
+        ["odin", "build", "tests/benchmark", "-build-mode:test", "-o:speed", "-debug", f"-out:{program}"]
         + [f"-define:{k}={v}" for k, v in defines.items()],
         cwd=ROOT, check=True)
     print("playing it under callgrind...", flush=True)
@@ -81,7 +85,7 @@ KINDS = [
     ("GEOMETRY: maths and the map's shapes, mostly for what bullets and soldiers meet", ("utils::", "resources::", "math::", "linalg::")),
     ("MEMORY: clearing, copying, comparing and handing it out", ("__mem", "mem::", "runtime::")),
     ("THE PROGRAMS: the server's and the client's own code around the game", ("server::", "online::", "bots::")),
-    ("THE TEST: the lab and its made-up network, no part of the real game", ("netlab_test::", "nettrace::")),
+    ("THE TEST: the lab and its made-up network, no part of the real game", ("benchmark_test::", "netlab_test::", "nettrace::")),
     ("OTHER", ("",)),
 ]
 # What a function is for. One without a note here is shown by its name alone.
@@ -205,7 +209,45 @@ def kind_of(function):
     return next(i for i, (_, starts) in enumerate(KINDS) if function.startswith(starts))
 
 
-def report(now, was):
+def expected():
+    """EXPECTED_COST, as the test has it written."""
+    written = re.search(r"^EXPECTED_COST :: Cost\s*\{(.*?)\}", TEST.read_text(), re.M | re.S)
+    fields = re.sub(r"//.*", "", written[1]) if written else ""
+    cost = {k: int(v, 0) for k, v in re.findall(r"(\w+)\s*=\s*(\w+)", fields)}
+    if cost.keys() != {"server", "client", "game"}:
+        sys.exit(f"can't read EXPECTED_COST in {TEST.relative_to(ROOT)}")
+    return cost
+
+
+def against_expected(now, cost):
+    """Says how the run stands to EXPECTED_COST; whether it is as expected."""
+    server, client = round(now.server / now.ticks), round(now.client / now.ticks / now.clients)
+    game = int(now.workload["game"], 16)
+    say("\nAGAINST EXPECTED_COST, instructions a tick")
+    good = True
+    for label, is_, was in (("the server, for all of them", server, cost["server"]), ("one client, on average", client, cost["client"])):
+        good = good and is_ == was
+        change = "as it was" if is_ == was else f"{was:,} -> {is_:,} ({is_ - was:+,}, {(is_ / was - 1) * 100:+.2f}%)"
+        say(f"  {'ok     ' if is_ == was else 'CHANGED'}  {label:<28} {change}")
+    if game != cost["game"]:
+        say("  ANOTHER MATCH than the expected was counted in: part of any change is the work's, not the code's")
+    if good:
+        return True
+    say(f"""
+  This is here to give you a rough idea how much you've affected what a tick costs.
+  The bots play exactly the same game every time, and the instructions are counted.
+  Feel free to update EXPECTED_COST in {TEST.relative_to(ROOT)} if you know why
+  it changed and you think it's alright. Another CPU or Odin counts otherwise too.
+
+  EXPECTED_COST :: Cost{{
+  	server = {server:_},
+  	client = {client:_},
+  	game   = 0x{game:016x},
+  }}""")
+    return False
+
+
+def report(now, was, cost):
     head = "      a tick   share" + ("       change            " if was else "")
     say("WHAT A TICK OF CAPTURE THE FLAG COSTS")
     say("""
@@ -222,6 +264,8 @@ Drawing, sound, the bots' thinking and the real network library are not in them.
         else:
             say("  before: " + ", ".join(f"{k} {v}" for k, v in was.workload.items() if k != "game"))
             say("  ANOTHER MATCH: the game played out otherwise, so part of any change is the work's, not the code's")
+
+    good = against_expected(now, cost)
 
     sides = [
         (f"1. THE SERVER'S TICK, for its {now.clients} players: step by step, each with all it calls",
@@ -269,6 +313,7 @@ Drawing, sound, the bots' thinking and the real network library are not in them.
             say("   none did")
         for f in changed:
             row(noted(f), now.own.get(f, 0) / now.ticks, was.own.get(f, 0) / was.ticks, whole)
+    return good
 
 
 def main():
@@ -277,6 +322,7 @@ def main():
     parser.add_argument("--before", type=Path, help="the kept run to compare with")
     parser.add_argument("--report", action="store_true", help="say again what the last run came to, without running")
     args = parser.parse_args()
+    cost = expected()
     before_at = (args.before or KEPT).resolve()
     was = Run(before_at) if args.before or before_at.exists() else None  # say now, not after the run, if it isn't there
     if not args.report:
@@ -284,7 +330,7 @@ def main():
     now = Run(RUN)
     if was and (was.ticks, was.clients) != (now.ticks, now.clients):
         sys.exit("the one before was of another length or number of clients: not compared")
-    report(now, was)
+    good = report(now, was, cost)
     (RUN / "report.txt").write_text("\n".join(said) + "\n")
     print(f"\nthis report: {(RUN / 'report.txt').relative_to(ROOT)}")
     if args.keep:
@@ -293,6 +339,8 @@ def main():
         for kept in ("callgrind.out", "workload.txt", "report.txt"):
             shutil.copy2(RUN / kept, KEPT)
         print(f"kept in {KEPT.relative_to(ROOT)}")
+    if not good:
+        sys.exit("\nFAILED: a tick's cost isn't EXPECTED_COST, see AGAINST EXPECTED_COST above")
 
 
 if __name__ == "__main__":

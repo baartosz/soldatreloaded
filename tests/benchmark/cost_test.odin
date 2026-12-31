@@ -1,5 +1,5 @@
 #+build amd64
-package netlab_test
+package benchmark_test
 
 import "core:fmt"
 import "core:hash"
@@ -11,7 +11,7 @@ import sa "core:container/small_array"
 import "../../apps/server"
 import "../../core/game"
 import "../../core/nettrace"
-import res "../../core/resources"
+import netlab "../netlab"
 
 // What a tick of capture the flag costs the server and a client, in instructions, counted by
 // callgrind. Left out unless asked for: scripts/netlab-callgrind.py builds it, runs it under
@@ -27,6 +27,23 @@ import res "../../core/resources"
 // code costs. A change to how the game or its netcode plays makes it another match, with other
 // work in it: `game` below, a sum of where everyone was all along, says which it is.
 
+// Feel free to update the numbers in EXPECTED_COST if you know why they changed and think it's
+// alright: the script fails when they are off by a single instruction, and says what to put.
+// The test can't hold to them itself, as only callgrind knows the counts.
+
+Cost :: struct {
+	server: int, // instructions a tick, for all six
+	client: int, // instructions a tick, the mean of the six
+	game:   u64, // the match they were counted in
+}
+
+// read by the script, from here
+EXPECTED_COST :: Cost{
+	server = 1_668_492,
+	client = 453_458,
+	game   = 0xaaea2deed0d7f206,
+}
+
 NETLAB_COST :: #config(NETLAB_COST, false)
 COST_SECONDS :: #config(COST_SECONDS, 15)
 COST_SEED :: #config(COST_SEED, 7) // a match with deaths and a flag taken
@@ -37,24 +54,21 @@ COST_LINES := [6]nettrace.Fake_Line {
 	{delay = 1}, {delay = 2, jitter = 1}, {delay = 3, jitter = 1, loss = 1}, // Bravo: 33, 85, 120 and losing
 }
 @(private = "file")
-COST_GUNS := [6]res.Weapon{.AK74, .M79, .Barrett, .Desert_Eagles, .MP5, .Spas12}
+COST_LOADOUTS := [6]game.Loadout {
+	{.AK74, .USSOCOM, .Jets}, {.M79, .USSOCOM, .Jets}, {.Barrett, .USSOCOM, .Jets},
+	{.Desert_Eagles, .USSOCOM, .Jets}, {.MP5, .USSOCOM, .Jets}, {.Spas12, .USSOCOM, .Jets},
+}
 
 @(test)
 cost_ctf :: proc(t: ^testing.T) {
 	if !NETLAB_COST do return
-	lab := lab_open(t, {delay = 1}, COST_SEED)
-	defer lab_close(lab)
+	lab := netlab.lab_open(t, {delay = 1}, COST_SEED)
+	defer netlab.lab_close(lab)
 	rng := game.Rng{COST_SEED}
-	for i in 0 ..< 6 {
-		c := lab_join(lab, fmt.tprintf("P%d", i))
-		c.loadout = {COST_GUNS[i], .USSOCOM, .Jets}
-		if !lab_expect(lab, lab_enter(lab, c, 1 if i < 3 else 2), "client %d in", i) do return
-	}
-	for c, i in lab.clients {
-		lab.net.conns[i].lines = {.Up = COST_LINES[i], .Down = COST_LINES[i]}
-		lab_play(c, &lab.sv.profiles[game.rng_next(&rng) % u64(len(lab.sv.profiles))], game.rng_next(&rng))
-	}
-	lab_run(lab, 3 * game.TICK_RATE) // the lines settled, everyone off their spawn
+	if !netlab.lab_six(lab, COST_LOADOUTS[:]) do return
+	netlab.lab_lines(lab, COST_LINES[:])
+	netlab.lab_play_all(lab, &rng)
+	netlab.lab_run(lab, 3 * game.TICK_RATE) // the lines settled, everyone off their spawn
 	for c in lab.clients do c.aside, c.line.tap = valgrind.toggle_collect, nil
 
 	shots, wounds, deaths, grabs, captures, sent: int
@@ -77,7 +91,7 @@ cost_ctf :: proc(t: ^testing.T) {
 		}
 		for c in lab.clients {
 			for event in sa.slice(&c.world.output.events) do if fired, is := event.(game.Shot_Fired); is && fired.shot.owner == c.line.slot do shots += 1
-			for s in sides_of(lab, c) {
+			for s in netlab.sides_of(lab, c) {
 				seen := [3]f32{s.body.pos.x, s.body.pos.y, s.vitals.health}
 				sum = hash.fnv64a(([^]u8)(&seen)[:size_of(seen)], sum)
 			}
@@ -95,11 +109,11 @@ cost_ctf :: proc(t: ^testing.T) {
 
 // Procedures of their own, never inlined: the script finds each side's part by its name.
 @(private = "file")
-cost_server :: #force_no_inline proc(lab: ^Lab) {
+cost_server :: #force_no_inline proc(lab: ^netlab.Lab) {
 	server.server_pump(lab.sv, server.TICK_SECONDS)
 }
 
 @(private = "file")
-cost_clients :: #force_no_inline proc(lab: ^Lab) {
-	for c in lab.clients do client_tick(c)
+cost_clients :: #force_no_inline proc(lab: ^netlab.Lab) {
+	for c in lab.clients do netlab.client_tick(c)
 }

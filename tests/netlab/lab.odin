@@ -43,7 +43,7 @@ Lab_Client :: struct {
 	rulings: [dynamic]game.Ruling, // the server's, as they came out here
 	demo:    demo.Recorder, // the round as this client's own game would have recorded it (demos.odin)
 	brain:   ^bots.Bots, // a bot's that plays it from what it shows, instead of buttons and aim (lab_play)
-	aside:   proc "c" (), // called before and after the brain's part of a tick, which is no part of a client's cost; and no demo is kept (cost_test.odin)
+	aside:   proc "c" (), // called before and after the brain's part of a tick, which is no part of a client's cost; and no demo is kept (tests/benchmark/cost_test.odin)
 }
 
 Lab :: struct {
@@ -166,6 +166,33 @@ lab_play :: proc(c: ^Lab_Client, profile: ^res.Bot_Profile, seed: u64) {
 	c.brain = new(bots.Bots)
 	bots.bots_init(c.brain, {difficulty = bots.DIFFICULTY_NORMAL, neural = NETLAB_NEURAL}, nil, nil, game.DATA_DIR)
 	bots.bots_attach(c.brain, c.line.slot, profile, seed)
+}
+
+// Six in, three on three: the first three on Alpha, the others on Bravo, with `loadouts` from
+// their first life and each on its own of `lines` once it is in, if given. False, and the test
+// failed, if one isn't in in time.
+lab_six :: proc(lab: ^Lab, loadouts: []game.Loadout = nil, lines: []nettrace.Fake_Line = nil, loc := #caller_location) -> bool {
+	for i in 0 ..< 6 {
+		c := lab_join(lab, fmt.tprintf("P%d", i))
+		if loadouts != nil do c.loadout = loadouts[i]
+		lab_expect(lab, lab_enter(lab, c, 1 if i < 3 else 2), "client %d in", i, loc = loc) or_return
+		if lines != nil do lab.net.conns[c.id].lines = {.Up = lines[i], .Down = lines[i]}
+	}
+	return true
+}
+
+// Each client's own line, both ways, from now.
+lab_lines :: proc(lab: ^Lab, lines: []nettrace.Fake_Line) {
+	for c, i in lab.clients do lab.net.conns[c.id].lines = {.Up = lines[i], .Down = lines[i]}
+}
+
+// Every client played by a bot (lab_play), each of a profile that `rng` picks.
+lab_play_all :: proc(lab: ^Lab, rng: ^game.Rng) {
+	profiles := lab.sv.profiles
+	for c in lab.clients {
+		profile := &profiles[game.rng_next(rng) % u64(len(profiles))]
+		lab_play(c, profile, game.rng_next(rng))
+	}
 }
 
 // The client's part of a tick, as the game's match has it (match.online_step).
