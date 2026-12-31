@@ -13,6 +13,10 @@ bug_03_double_blast
 bug_04_hit_not_counted
   bad	0 of John's 1 hits count, for 0 damage
   bad	In the tick of the hit, John's screen has Kate 12 units from where the server had Kate in that tick
+bug_05_explosion_elsewhere
+  bad	John's screen: the round explodes 67 units from where it does on the server, 66 ms earlier
+  good	Kate's screen: the round explodes 0 units from where it does on the server, 66 ms later
+  bad	It does 14542 damage to Kate on John's screen, and 0 on the server
 loss_01_turn_while_out
   bad	Kate's screen has John up to 54 units from where John is
   bad	John jumps up to 11 units in one frame on Kate's screen; a run is 3
@@ -57,6 +61,8 @@ race_04_capture
   bad	John's screen has John near enough for 133 ms, with no capture
 push_03_barrel_boost_m79
 push_04_barrel_boost_grenade
+push_05_barrel_boost_late_packets
+  bad	The blast does 81 damage to John on John's own screen, and 0 on the server
 other_02_chainsaw_runner
   plain	16 hits on John's screen, 22 on the server
   good	Kate is first wounded on Kate's screen 18 units from John, 150 ms after the first hit on John's

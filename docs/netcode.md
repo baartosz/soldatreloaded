@@ -289,7 +289,13 @@ shooter's screen shows that tick as the one before stepped on by one. For that o
 the target in different places, and a shot that crosses it then can hit in one and miss in the other,
 with the bullet itself the same in both. In the netlab, over four guns at 4 ticks each way, 0.15% of
 hits were eaten with no jitter, 0.46% with 1 tick, 0.54% with 3, 0.78% with 6, and 0.61% with 3 on the
-target's line alone. The strip `bug_04_hit_not_counted` is one such shot.
+target's line alone. The strip `bug_04_hit_not_counted` is one such shot. An M79 round
+does the same (`bug_05_explosion_elsewhere`): it goes off on the target on the shooter's screen, and
+flies on to go off elsewhere on the server.
+
+One's own blast is judged against where one is when the server hears of the shot, not where one was as
+it went off: a shot is run forward, but its owner isn't put back. So a boost whose shot comes late does
+less damage or none, and throws one as far as ever (`push_05_barrel_boost_late_packets`).
 
 ## The order of work
 

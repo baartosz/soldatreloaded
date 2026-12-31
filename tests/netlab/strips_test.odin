@@ -283,6 +283,61 @@ bug_04_hit_not_counted :: proc(t: ^testing.T) {
 	if apart > 0 do strip_found(&s, .bad if apart > 5 else .good, "In the tick of the hit, John's screen has Kate %.0f units from where the server had Kate in that tick", apart)
 }
 
+// As bug_04, with a round that flies for longer: Kate's late packets are timed to come in the very
+// tick the round meets Kate on John's screen.
+@(test)
+bug_05_explosion_elsewhere :: proc(t: ^testing.T) {
+	lab, john, kate, ok := stage(t, {60, 220}, {.M79, .AK74})
+	defer lab_close(lab)
+	if !ok do return
+	s := strip_open(lab, "An M79 round as late packets come", "Both on a ping of 150. John fires an M79 at Kate, who jumps. Some of Kate's packets come late, all at once, just as the round gets to Kate on John's screen.")
+	defer strip_close(&s)
+	strip_show(&s, .shots, .health)
+	rows(&s, "The screen of John (red), who fires", "The screen of Kate (blue), who jumps")
+	strip_run(&s, 30)
+	strip_begin(&s)
+	strip_view(&s, STAGE + {195, -30}, 330)
+	LATE :: 8 // ticks of Kate's packets that come at once
+	JUMP, FIRE :: 6, 13
+	FLIGHT :: 16 // ticks from the shot to Kate
+	line := lab.net.conns[kate.id].lines[.Up]
+	stream := &lab.sv.streams[kate.line.slot]
+	meets: u32 // the tick the round meets Kate in, on John's screen
+	came := false
+	end := 0
+	for tick in 1 ..= 200 {
+		kate.buttons = {.Jump} if tick >= JUMP && tick < JUMP + 30 else {}
+		kate.aim = client_me(kate).body.pos + {-300, -8}
+		john.aim = drawn(john, kate) + {0, -24}
+		john.buttons = {.Fire} if tick >= FIRE && tick < FIRE + 3 else {}
+		if tick == FIRE do meets = john.world.world.tick + FLIGHT
+		// what is said now is heard two ticks on and the line's delay
+		left := int(meets) - int(lab.sv.game.world.tick) - 2
+		held := meets > 0 && left >= int(line.delay) && left <= int(line.delay) + LATE
+		lab.net.conns[kate.id].lines[.Up] = {delay = u32(left)} if held else line
+		newest := stream.newest
+		strip_tick(&s)
+		if tick == JUMP do strip_key(&s, "Kate jumps")
+		if tick == FIRE do strip_key(&s, "John fires")
+		if !came && stream.newest - newest > LATE / 2 {
+			came = true
+			strip_key(&s, "%d ms of Kate's packets come to the server at once", strip_ms(int(stream.newest - newest)))
+		}
+		for name, side in ([3]string{"the server", "John's screen", "Kate's screen"}) do if went_off(&s, side) {
+			strip_key(&s, "The round explodes on %s", name)
+			if side == 0 || end == 0 do end = tick + 40
+		}
+		if end > 0 && tick == end do break
+	}
+	strip_key(&s, "A moment after")
+	lab_expect(lab, len(s.blasts) > 0, "the round explodes")
+	blasts_found(&s, 1, "John's screen", "round", .M79)
+	blasts_found(&s, 2, "Kate's screen", "round", .M79)
+	_, on_screen := hits_of(&s, 1)
+	_, real := hits_of(&s, 0)
+	strip_found(&s, .bad if on_screen > 0 && real == 0 else .plain, "It does %.0f damage to Kate on John's screen, and %.0f on the server", on_screen, real)
+}
+
 @(test)
 loss_01_turn_while_out :: proc(t: ^testing.T) {
 	lab, john, kate, ok := stage(t, {110, 320})
@@ -810,7 +865,7 @@ pushed :: proc(s: ^Strip, side: int, whom: ^Lab_Client) -> (sum: utils.Vec2) {
 // sight, for how it looks to anyone else. All that is said of it is what John presses, and when
 // the server and Kate's screen have it.
 @(private = "file")
-boost :: proc(t: ^testing.T, gun: res.Weapon, title, about: string, from: f32, keys: proc(at: utils.Vec2, since: int) -> (buttons: game.Buttons, begins: bool), loc := #caller_location) {
+boost :: proc(t: ^testing.T, gun: res.Weapon, title, about: string, from: f32, keys: proc(at: utils.Vec2, since: int) -> (buttons: game.Buttons, begins: bool), late := [2]int{}, loc := #caller_location) {
 	lab := lab_open(t, PING_150, map_name = "ctf_Spark", loc = loc)
 	defer lab_close(lab)
 	john, kate, ok := lab_duel(lab, {{from, 254}, {-125, 254}}, {gun, .AK74})
@@ -823,6 +878,7 @@ boost :: proc(t: ^testing.T, gun: res.Weapon, title, about: string, from: f32, k
 	Control :: struct {button: game.Button, name: string, pressed: int, had: [3]bool}
 	controls := [?]Control{{button = .Jump, name = "jump"}, {button = .Fire, name = "fire"}, {button = .Throw, name = "throw"}}
 	begun, first := 0, 0
+	line := lab.net.conns[john.id].lines[.Up]
 	for tick in 1 ..= 240 {
 		john.aim = BARREL + {0, -4}
 		buttons, begins := keys(client_me(john).body.pos, tick - begun + 1 if begun > 0 else 0)
@@ -831,6 +887,10 @@ boost :: proc(t: ^testing.T, gun: res.Weapon, title, about: string, from: f32, k
 			buttons, _ = keys(client_me(john).body.pos, 1)
 		}
 		john.buttons = buttons if first == 0 else {.Right}
+		if late[1] > 0 { // those of John's packets said from late[0] ticks after the boost began come at once
+			since, last := tick - begun, late[0] + late[1]
+			lab.net.conns[john.id].lines[.Up] = {delay = line.delay + u32(last - since)} if begun > 0 && since >= late[0] && since < last else line
+		}
 		strip_tick(&s)
 		for &c in controls {
 			if c.pressed == 0 && c.button in john.buttons {
@@ -853,16 +913,28 @@ boost :: proc(t: ^testing.T, gun: res.Weapon, title, about: string, from: f32, k
 	lab_expect(lab, pushed(&s, 0, kate) == {}, "Kate is out of it")
 	mine := pushed(&s, 1, john)
 	lab_expect(lab, mine.y < -2, "John is thrown up (%.1f)", mine)
+	if late[1] == 0 do return
+	cost: [2]f32 // what the blast does to John, on the server and on John's own screen
+	for e in s.events do if e.side < 2 {
+		event := e.what.(game.Event) or_continue
+		hit := event.(game.Hit) or_continue
+		if hit.target == john.line.slot do cost[e.side] += hit.amount
+	}
+	strip_found(&s, .bad if cost[0] < cost[1] / 2 else .good, "The blast does %.0f damage to John on John's own screen, and %.0f on the server", cost[1], cost[0])
+}
+
+// The keys of an M79 boost: a run, a jump over the barrel, and the shot once past it.
+@(private = "file")
+fire_at_barrel :: proc(at: utils.Vec2, since: int) -> (buttons: game.Buttons, begins: bool) {
+	buttons = {.Right}
+	if at.x > -45 do buttons += {.Jump}
+	if since > 0 && since <= 3 do buttons += {.Fire}
+	return buttons, at.x > 15
 }
 
 @(test)
 push_03_barrel_boost_m79 :: proc(t: ^testing.T) {
-	boost(t, .M79, "Boosting off a barrel with an M79", "Both on a ping of 150. John runs, jumps over the barrel and fires an M79 back at it, for the blast to throw John on.", -95, proc(at: utils.Vec2, since: int) -> (buttons: game.Buttons, begins: bool) {
-		buttons = {.Right}
-		if at.x > -45 do buttons += {.Jump}
-		if since > 0 && since <= 3 do buttons += {.Fire}
-		return buttons, at.x > 15
-	})
+	boost(t, .M79, "Boosting off a barrel with an M79", "Both on a ping of 150. John runs, jumps over the barrel and fires an M79 back at it, for the blast to throw John on.", -95, fire_at_barrel)
 }
 
 @(test)
@@ -872,6 +944,11 @@ push_04_barrel_boost_grenade :: proc(t: ^testing.T) {
 		if since > 6 && since <= 20 do buttons += {.Jump}
 		return buttons, true
 	})
+}
+
+@(test)
+push_05_barrel_boost_late_packets :: proc(t: ^testing.T) {
+	boost(t, .M79, "An M79 boost as late packets come", "Both on a ping of 150. John runs, jumps over the barrel and fires an M79 back at it, for the blast to throw John on. John's packets from the shot on come late, all at once.", -95, fire_at_barrel, late = {0, 10})
 }
 
 // ---------------------------------------------------------------------------------
