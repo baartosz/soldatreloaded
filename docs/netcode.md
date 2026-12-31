@@ -216,6 +216,33 @@ server's counts the states it dropped (ServerStream). The headless tests hold th
 (tests/rewind_test.c), the streams and their sizes (tests/stream_test.c). Every commit
 that changes the netcode says what it measured, on what line.
 
+**The netlab** (tests/netlab) runs the real server and real clients in one process, a tick at a
+time, on a network made up in memory (core/nettrace/fake_net.odin): delay, jitter, loss and
+copies each way, changed when a test likes, with ENet's promises kept and every fault from
+a seed, so a run is the same packets every time. A test says what each player does and
+checks either side on any tick. A check that fails prints the last ticks on the console,
+and writes the whole run to `build/netlab/<test>.txt`: how the server and each client had
+the world each tick, and every packet sent, what became of it, and its fields in words
+(core/nettrace/inspect.odin). The same run goes to `<test>.nettrace`, and a passing one's too
+with `-define:NETLAB_SAVE=true`, for the netview (apps/netview), which lists them by the number
+their test's name starts with (`r01_` on, the strips' `bug_01_`, `loss_01_`, `push_01_`, `race_01_`, `hack_01_` and `other_01_`), in the order written: two clients' worlds side by
+side (a lone one's beside the server's, on the right), and the server's between them if asked for, a tick at a time, with every shot and hit
+as each had it, the messages on their way between them and what each held. A trace opens only in the build that made it. The netlab leaves out ENet's throttle and timeouts, which the tests
+on real sockets still meet. NMS's wire alone.
+
+**The netplay** (apps/netplay, `scripts/netplay.sh`) is for trying it by hand: the real server, my
+game, and neural bots as clients, each over a UDP relay of its own (relay.odin) that adds a ping,
+jitter, loss and drops. ENet meets them as on a real line, its throttle and timeouts too, which
+the netlab leaves out.
+
+A moment marked in it (F8 in my game, MARK in its window) is kept for the netview, 10 seconds
+either side unless set otherwise, as a `.nettrace` in `build/netlab`: every side's world by the
+tick, and what every line carried. The last seconds are always in hand (capture.odin): the server
+and the bots are in the netplay itself, and my game, opened with `-nettrace:<port>`, sends it each
+of its ticks over the loopback (core/nettrace/tap.odin). The sides' clocks are their own, so their
+ticks are laid over one row by when they came, within a tick or two (live.odin); the messages are
+read out of ENet's datagrams (datagrams.odin). It has room for my game and the first five bots.
+
 **Eats**, hits my own bullets made on my screen that the server never awarded, are
 counted on the client (core/network/eats.odin): each Hit of mine with damage waits for
 the server's Damage of it on that soldier, a round trip and the view's lead behind the
