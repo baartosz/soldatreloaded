@@ -787,6 +787,18 @@ had a player do, or what was seen to happen in that very run, never what the net
 to make of it: so they stay true as it changes. The tests pass whatever it does, so long as the
 scenes play out. [docs/netcode-strips.md](docs/netcode-strips.md) is how to write one.
 
+What a tick costs the server and a client is counted in instructions, by valgrind's callgrind, over
+15 seconds of three on three in the netlab (`tests/netlab/cost_test.odin`). No other test or build
+needs valgrind, and the ordinary run of the tests leaves this one out:
+
+```bash
+scripts/netlab-callgrind.py --keep   # before a change
+scripts/netlab-callgrind.py          # after it: what changed, by side and by function
+```
+
+The match is the same every time. A change to how the game plays makes it another one, which the
+script says: the counts are then of other work too.
+
 To play on a bad line yourself, against neural bots on theirs:
 
 ```bash

@@ -43,6 +43,7 @@ Lab_Client :: struct {
 	rulings: [dynamic]game.Ruling, // the server's, as they came out here
 	demo:    demo.Recorder, // the round as this client's own game would have recorded it (demos.odin)
 	brain:   ^bots.Bots, // a bot's that plays it from what it shows, instead of buttons and aim (lab_play)
+	aside:   proc "c" (), // called before and after the brain's part of a tick, which is no part of a client's cost; and no demo is kept (cost_test.odin)
 }
 
 Lab :: struct {
@@ -168,10 +169,9 @@ lab_play :: proc(c: ^Lab_Client, profile: ^res.Bot_Profile, seed: u64) {
 }
 
 // The client's part of a tick, as the game's match has it (match.online_step).
-@(private = "file")
 client_tick :: proc(c: ^Lab_Client) {
 	n := &c.line
-	n.tap, n.tap_user = demo_tap, c
+	if c.aside == nil do n.tap, n.tap_user = demo_tap, c
 	online.line_poll(n, c.world if c.made else nil)
 	if online.line_take_map(n) {
 		if c.world == nil {
@@ -184,20 +184,26 @@ client_tick :: proc(c: ^Lab_Client) {
 	if c.made && online.line_live(n) {
 		c.world.world.soldiers[n.slot].player.look = n.hello.look // as the game's client has its own
 		client_me(c).loadout = c.loadout
-		demo_follow(c)
+		if c.aside == nil do demo_follow(c)
 		online.line_begin_tick(n, c.world, 0)
 		view := c.world.world.tick
 		commands := commands_of_others(n, c.world)
 		if c.brain != nil {
+			if c.aside != nil do c.aside()
 			names: [game.MAX_PLAYERS]string
 			own := new([game.MAX_PLAYERS]game.Command, context.temp_allocator)
 			bots.bots_commands(c.brain, c.world, &names, own)
 			c.buttons, c.aim = own[n.slot].buttons, own[n.slot].aim
+			if c.aside != nil do c.aside()
 		}
 		c.sequence += 1
 		commands[n.slot] = {sequence = c.sequence, buttons = c.buttons, aim = c.aim}
 		game.game_tick(c.world, &commands)
-		if c.brain != nil do bots.bots_hear(c.brain, c.world)
+		if c.brain != nil {
+			if c.aside != nil do c.aside()
+			bots.bots_hear(c.brain, c.world)
+			if c.aside != nil do c.aside()
+		}
 		for ruling in sa.slice(&c.world.output.rulings) do append(&c.rulings, ruling)
 		if at, lies := c.claims.?; lies {
 			me := client_me(c)
@@ -207,7 +213,7 @@ client_tick :: proc(c: ^Lab_Client) {
 			me.body.pos = really
 		} else do online.line_tick(n, c.world)
 		online.line_smooth(n, 1.0 / game.TICK_RATE, f32(res.DEFAULT_CLIENT_CONFIG.network.smooth) / 1000) // the frame drawn after it
-		demo_tick(c, view, commands[n.slot])
+		if c.aside == nil do demo_tick(c, view, commands[n.slot])
 	}
 	online.line_flush(n)
 }
