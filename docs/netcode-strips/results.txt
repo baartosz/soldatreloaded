@@ -10,6 +10,9 @@ bug_03_double_blast
   bad	John's screen: 2 explosions of the one round
   good	Kate's screen: 1 explosion of the one round
   plain	Damage by the blast on the server: 89 and 108
+bug_04_hit_not_counted
+  bad	0 of John's 1 hits count, for 0 damage
+  bad	In the tick of the hit, John's screen has Kate 12 units from where the server had Kate in that tick
 loss_01_turn_while_out
   bad	Kate's screen has John up to 54 units from where John is
   bad	John jumps up to 11 units in one frame on Kate's screen; a run is 3

@@ -224,6 +224,65 @@ bug_03_double_blast :: proc(t: ^testing.T) {
 // ---------------------------------------------------------------------------------
 // The line out
 
+// The server has Kate stand still while Kate's packets are late, and move all of their way in the
+// tick they come. John's screen goes on from the tick before with a tick's way, so in that one
+// tick the two have Kate in different places, and John's shot meets Kate in only one of them.
+@(test)
+bug_04_hit_not_counted :: proc(t: ^testing.T) {
+	lab, john, kate, ok := stage(t, {60, 190}, {.Ruger77, .AK74})
+	defer lab_close(lab)
+	if !ok do return
+	LATE :: 8 // ticks of Kate's packets that come at once: with 6 to 9 the shot passes Kate
+	s := strip_open(lab, "A hit as late packets come", "Both on a ping of 150. Kate jumps, and some of Kate's packets come late, all at once. John fires a Ruger 77 at Kate, to hit in that very tick on John's screen.")
+	defer strip_close(&s)
+	strip_show(&s, .shots, .health)
+	rows(&s, "The screen of John (red), who fires", "The screen of Kate (blue), who jumps")
+	strip_run(&s, 30)
+	strip_begin(&s)
+	strip_view(&s, STAGE + {125, -20}, 190)
+	JUMP, HELD :: 6, 12
+	FLIGHT :: 4 // ticks from the shot to Kate
+	line := lab.net.conns[kate.id].lines[.Up]
+	stream := &lab.sv.streams[kate.line.slot]
+	bunch: u32 // the server's tick they came in
+	there: utils.Vec2 // and where it had Kate at its end
+	fired, hit_at, heard := 0, 0, 0
+	apart: f32
+	for tick in 1 ..= 160 {
+		kate.buttons = {.Jump} if tick >= JUMP && tick < JUMP + 30 else {}
+		kate.aim = client_me(kate).body.pos + {-300, -8}
+		lab.net.conns[kate.id].lines[.Up] = {delay = line.delay + u32(HELD + LATE - tick)} if tick >= HELD && tick < HELD + LATE else line
+		john.aim = drawn(john, kate) + {0, -6} // over the ground, which it would bounce off
+		if fired == 0 && bunch > 0 && john.world.world.tick + FLIGHT >= bunch do fired = tick
+		john.buttons = {.Fire} if fired > 0 && tick < fired + 3 else {}
+		newest := stream.newest
+		strip_tick(&s)
+		if tick == JUMP do strip_key(&s, "Kate jumps")
+		if bunch == 0 && tick > HELD && stream.newest - newest > LATE / 2 {
+			bunch = lab.sv.game.world.tick
+			there = server_of(lab, kate).body.pos
+			strip_key(&s, "%d ms of Kate's packets come to the server at once", strip_ms(int(stream.newest - newest)))
+		}
+		if tick == fired do strip_key(&s, "John fires")
+		if hits, _ := hits_of(&s, 1); hit_at == 0 && hits > 0 {
+			hit_at = tick
+			strip_key(&s, "The shot hits Kate on John's screen")
+			if john.world.world.tick == bunch do apart = utils.length(john.world.world.soldiers[kate.line.slot].body.pos - there)
+		}
+		if _, flies := flying(lab.sv.game, john, .Plain); heard == 0 && flies {
+			heard = tick
+			strip_key(&s, "The server has the shot, %d ms after John fired", strip_ms(tick - fired))
+		}
+		if fired > 0 && tick == fired + 40 do break
+	}
+	strip_key(&s, "A moment after")
+	lab_expect(lab, fired > 0, "John fires")
+	seen, _ := hits_of(&s, 1)
+	hits, damage := hits_of(&s, 0)
+	strip_found(&s, .plain if seen == 0 else .good if hits >= seen else .bad, "%d of John's %d hits count, for %.0f damage", hits, seen, damage)
+	if apart > 0 do strip_found(&s, .bad if apart > 5 else .good, "In the tick of the hit, John's screen has Kate %.0f units from where the server had Kate in that tick", apart)
+}
+
 @(test)
 loss_01_turn_while_out :: proc(t: ^testing.T) {
 	lab, john, kate, ok := stage(t, {110, 320})

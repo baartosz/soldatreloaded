@@ -280,7 +280,16 @@ in it moved) matched the client's view on 99% of ticks rather than 83%, and chan
 count beyond the noise: the difference is a fraction of a unit, inside a body. It doubled
 the server's stepping of the soldiers, and was not kept. Nor was a shot carrying the word
 each soldier it met was stepped from: at 10% loss, a third of the ticks stepped, none was
-eaten. What is left is one hit or so in a thousand, with no cause in common.
+eaten. What is left is one hit or so in a thousand, with no cause in common on
+these lines.
+
+Jitter on the target's line makes more of them, whatever the shooter's is like. The server has a
+soldier stand while its packets are late and moves it all of their way in the tick they come; the
+shooter's screen shows that tick as the one before stepped on by one. For that one tick the two have
+the target in different places, and a shot that crosses it then can hit in one and miss in the other,
+with the bullet itself the same in both. In the netlab, over four guns at 4 ticks each way, 0.15% of
+hits were eaten with no jitter, 0.46% with 1 tick, 0.54% with 3, 0.78% with 6, and 0.61% with 3 on the
+target's line alone. The strip `bug_04_hit_not_counted` is one such shot.
 
 ## The order of work
 
