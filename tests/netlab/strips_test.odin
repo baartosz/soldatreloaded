@@ -666,14 +666,13 @@ race_02_gun :: proc(t: ^testing.T) {
 	})
 }
 
-@(private = "file")
+// The flag of a kind.
 flag_of :: proc(g: ^game.Game, kind: game.Thing_Kind) -> game.Thing_Id {
 	for thing, i in g.world.things do if thing.kind == kind do return game.Thing_Id(i)
 	return 0
 }
 
 // The flag loose at `at` on the server, for the others to hear of.
-@(private = "file")
 flag_put :: proc(lab: ^Lab, kind: game.Thing_Kind, at: utils.Vec2) -> game.Thing_Id {
 	id := flag_of(lab.sv.game, kind)
 	thing := &lab.sv.game.world.things[id]
