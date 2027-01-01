@@ -110,3 +110,6 @@ hack_02_speedhack
 hack_03_flag_from_afar
   bad	The server gives John the flag, though John was never nearer to it than 243 units
   bad	666 ms later John still has it
+hack_04_shot_from_the_past
+  good	The shot dated as it was sent doesn't hit Kate
+  bad	The same shot dated 800 ms back hits Kate, 130 units from where Kate is by then

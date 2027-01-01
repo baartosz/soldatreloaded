@@ -140,6 +140,10 @@ screen could not know: a key the target changed, or a frame lost, inside the las
 trip. The shooter plays its own flash, sound and blood at once, and the health on the
 server's damage event.
 
+The tick is the shooter's word alone: the server holds it to the history's second
+(CATCH_UP_MAX), and to nothing it knows of the shooter's line. So a changed client can date
+a shot back, and hit someone where they no longer are (`hack_04_shot_from_the_past`).
+
 ## Things
 
 Flags, kits and dropped guns run the same physics everywhere. A thing's state in the

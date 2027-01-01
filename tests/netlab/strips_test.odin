@@ -1495,3 +1495,87 @@ hack_03_flag_from_afar :: proc(t: ^testing.T) {
 	else do strip_found(&s, .good, "The server doesn't give John the flag")
 	if has[0] > 0 do strip_found(&s, .bad if holds(lab.sv.game, id, john) else .plain, "%d ms later John %s", strip_ms(40), "still has it" if holds(lab.sv.game, id, john) else "doesn't have it any more")
 }
+
+// The server judges a shot run forward from the tick it is dated, each step against where the
+// others were then (bullet_hear, bullet_target). But the date is the client's to say. The cheat
+// sends one shot twice, to where Kate no longer is: dated as it is sent, and dated back to when
+// Kate was there.
+@(test)
+hack_04_shot_from_the_past :: proc(t: ^testing.T) {
+	lab, john, kate, ok := stage(t, {200, 285})
+	defer lab_close(lab)
+	if !ok do return
+	BACK :: 48 // ticks the second shot is dated back
+	RUNS :: 10
+	s := strip_open(lab, "A shot from the past", fmt.tprintf("Both on a ping of 150. Kate runs past John, who presses nothing. Then John's cheat sends the same shot to the right twice: dated as it is sent, and dated %d ms back.", strip_ms(BACK)))
+	defer strip_close(&s)
+	strip_show(&s, .shots, .health)
+	rows(&s, "The screen of John (red), who cheats", "The screen of Kate (blue), who runs past")
+	strip_run(&s, 30)
+	strip_begin(&s)
+	strip_view(&s, STAGE + {185, -25}, 300)
+
+	Shot_Said :: struct {
+		sent:  int, // the tick
+		seq:   u32, // its word's
+		heard: int, // the tick the server had it
+		hits:  int, // on the server
+		away:  f32, // the last hit, from where the server has Kate by then
+	}
+	DATED_NOW, DATED_BACK :: 0, 1
+	said: [2]Shot_Said
+	names := [2]string{"the shot dated as it was sent", "the shot dated back"}
+	out := &john.line.stream.out
+	gun := &lab.sv.game.resources.weapons[.AK74]
+	blows, over := 0, 0
+	for tick in 1 ..= 300 {
+		me := client_me(john)
+		ahead := drawn(john, kate).x - me.body.pos.x // Kate to the right of John, on John's screen
+		if tick >= RUNS do kate.buttons = {.Left}
+		kate.aim = client_me(kate).body.pos + {-300, -8}
+		john.aim = me.body.pos + {300, -8}
+
+		// the second once the server has had the first
+		forged := -1
+		if said[DATED_NOW].sent == 0 && ahead < -25 do forged = DATED_NOW
+		if at := said[DATED_NOW].heard; at > 0 && said[DATED_BACK].sent == 0 && tick > at + 2 do forged = DATED_BACK
+		if forged >= 0 {
+			dated := john.world.world.tick - (BACK if forged == DATED_BACK else 0)
+			me.arsenal.shot_count += 1
+			shot := game.Shot{owner = john.line.slot, weapon = .AK74, pos = me.body.pos + {14, -10}, velocity = {gun.stats.speed, 0}, damage = gun.stats.damage, number = me.arsenal.shot_count}
+			net.wire_push(out, shot, dated)
+			said[forged].sent, said[forged].seq = tick, out.next - 1
+			if forged == DATED_BACK { // on the server's row, the tick it is dated
+				strip_key_at(&s, int(lab.net.now) - int(lab.sv.game.world.tick - dated), "The server's tick that the second shot will be dated")
+			}
+		}
+		strip_tick(&s)
+
+		if forged == DATED_NOW do strip_key(&s, "John's cheat sends a shot to the right, dated now")
+		if forged == DATED_BACK do strip_key(&s, "The cheat sends it again, dated %d ms back", strip_ms(BACK))
+		last := 0 // the last shot the server has had
+		for &shot, i in said do if shot.seq > 0 && lab.sv.streams[john.line.slot].event_last >= shot.seq {
+			if shot.heard == 0 do shot.heard = tick
+			last = i
+		}
+		for ; blows < len(lab.trace.blows); blows += 1 {
+			blow := lab.trace.blows[blows]
+			if blow.side != 0 || blow.target != kate.line.slot do continue
+			said[last].hits += 1
+			said[last].away = utils.length(blow.pos - server_of(lab, kate).body.pos)
+			strip_key(&s, "The server counts a hit on Kate, %d ms after %s", strip_ms(tick - said[last].sent), names[last])
+			strip_cell(&s, 0, .plain, "The hit is %.0f units from Kate", said[last].away)
+		}
+		if said[DATED_BACK].heard > 0 {
+			over += 1
+			if over == 12 do break
+		}
+	}
+	strip_key(&s, "A moment after")
+	for shot, i in said do lab_expect(lab, shot.heard > 0, fmt.tprintf("the server has %s", names[i]))
+
+	now, back := said[DATED_NOW], said[DATED_BACK]
+	strip_found(&s, .bad if now.hits > 0 else .good, "The shot dated as it was sent %s Kate", "hits" if now.hits > 0 else "doesn't hit")
+	if back.hits > 0 do strip_found(&s, .bad, "The same shot dated %d ms back hits Kate, %.0f units from where Kate is by then", strip_ms(BACK), back.away)
+	else do strip_found(&s, .good, "The same shot dated %d ms back doesn't hit Kate", strip_ms(BACK))
+}
