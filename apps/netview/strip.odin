@@ -361,7 +361,8 @@ strip_cell :: proc(app: ^App, s: ^Strip, places: ^Places, side, index, before, c
 		b += (t.ticks[index - 1].sides[side].blend[k] - b) * (1 - alpha)
 	}
 	draw.frame_build(w.frame, w.before, g, alpha, &blend, &w.art)
-	draw.draw_world(&w.art, g, w.frame, sparks, w.camera, pane, &w.graphics, at.slot)
+	// the flags' glow by the run's own time, so that the same run is the same picture
+	draw.draw_world(&w.art, g, w.frame, sparks, w.camera, pane, &w.graphics, at.slot, (f64(index) + f64(alpha)) / game.TICK_RATE)
 
 	if .blasts in s.shows do for b in s.blasts {
 		if b.side != side || b.tick - 1 > index || b.tick - 1 <= before do continue

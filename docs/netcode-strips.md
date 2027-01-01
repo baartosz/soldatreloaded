@@ -16,8 +16,7 @@ scripts/netcode-strips.sh race_02_gun   # one scene alone
 The pictures and `results.txt` go to [netcode-strips/](netcode-strips/), and are committed along with
 every change to the netcode or a scene, so its diff shows what it did to each. The runs themselves
 and the `_compare` pictures are in `build/netlab/strips`, which git leaves out. The runs are the same every time and so are the pictures, byte for byte on one
-machine, but for the glow of a flag, which goes by the clock (s15); another graphics card may
-round a pixel otherwise.
+machine; another graphics card may round a pixel otherwise.
 
 ## The rules
 

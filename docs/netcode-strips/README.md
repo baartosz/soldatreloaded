@@ -44,8 +44,7 @@ Run it with every change to the netcode or to a scene, and commit what changed a
 scripts/netcode-strips.sh
 ```
 
-The runs are the same every time, so a picture that changed means the scene did. The exception is
-`race_04_capture`, whose flag glow goes by the clock: leave it out if nothing else in it changed.
+The runs are the same every time, so a picture that changed means the scene did.
 
 The scenes are in `tests/netlab/strips_test.odin`; [netcode-strips.md](../netcode-strips.md) says how
 to write one, and how to make films of them.
