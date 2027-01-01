@@ -22,6 +22,11 @@ netcode shows what it did to each scene, in pictures, next to the code that did 
 | shots that explode twice | on the server | `bug_03` |
 | wounds taken off twice | a screen has someone at less health than they have on the server | `bug_08` |
 
+  Explosions that aren't where the server's are also say how many were *on oneself later*: a round in
+  flight on my screen hits me there, and passes me on the server.
+- *Moved by the server's word* is how often a correction moved something on a screen by a unit or more, and
+  how far in all: the player's own soldier, the other's, flags, guns and kits, and shots in flight.
+
 [results.txt](results.txt) has those lines for every scene, so a change's diff also says in words
 what got better or worse.
 

@@ -42,6 +42,8 @@ Lab_Client :: struct {
 	interp:  int, // the player's cl_interp: frames kept in hand
 	claims:  Maybe(utils.Vec2), // a cheat's: where it tells the server it stands, wherever it does
 	rulings: [dynamic]game.Ruling, // the server's, as they came out here
+	corrections: sa.Small_Array(64, Correction), // what the server's word moved on this screen in the last tick (corrections.odin)
+	watched: bool, // for those to be kept: hits_tick asks for it, and the cost benchmarks don't pay for it
 	demo:    demo.Recorder, // the round as this client's own game would have recorded it (demos.odin)
 	brain:   ^bots.Bots, // a bot's that plays it from what it shows, instead of buttons and aim (lab_play)
 	aside:   proc "c" (), // called before and after the brain's part of a tick, which is no part of a client's cost; and no demo is kept (tests/benchmark/cpu_cost_test.odin)
@@ -218,7 +220,9 @@ client_tick :: proc(c: ^Lab_Client) {
 		c.world.world.soldiers[n.slot].player.look = n.hello.look // as the game's client has its own
 		client_me(c).loadout = c.loadout
 		if c.aside == nil do demo_follow(c)
+		before := new_clone(c.world.world, context.temp_allocator) if c.watched else nil
 		online.line_begin_tick(n, c.world, c.interp)
+		if c.watched do corrections_see(c, before)
 		view := c.world.world.tick
 		commands := commands_of_others(n, c.world)
 		if c.brain != nil {

@@ -321,6 +321,18 @@ none both are played in one tick, the word first, and the Damage is taken off th
 right. On a line with no jitter there is never a frame in hand, and every hit does it; `cl_interp 1`
 keeps one.
 
+A gun let go of is there twice for a tick or two in much the same way: the snapshot has it already, and
+the word of it lays down another beside it, until a snapshot says there is none in that slot. On a ping of
+33 ms about every gun does it.
+
+Of the explosions of others' shots, 1.4% are elsewhere on a player's screen than on the server, or not on
+the server at all (the quality benchmark's five lines, with the M79). Two thirds of them go off on someone
+as the screen hears of the shot and runs it up to now (`bug_01_invisible_grenade`). A quarter go off on the
+player whose screen it is: one's own soldier is ahead there of where the server has it, by 17 units in the
+middle case, and meets a round that passes it on the server. Either way the round flies on unseen, and goes
+off somewhere else. With clients leaving it to the server's word whom another's round strikes, both are
+gone, and 0.5% are left.
+
 One's own blast is judged against where one is when the server hears of the shot, not where one was as
 it went off: a shot is run forward, but its owner isn't put back. So a boost whose shot comes late does
 less damage or none, and throws one as far as ever (`push_05_barrel_boost_late_packets`).

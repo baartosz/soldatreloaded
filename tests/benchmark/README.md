@@ -57,6 +57,8 @@ too. When they fail and you know why, paste in the numbers they print.
   - Read the guns apart: the mean hides what hits only one of them.
   - Each known fault has its own line: which scene shows it is at `Measure` in `quality_test.odin`. Explosions
     are the m79's alone. `wounds taken off twice` is some 95% on the clean line: that is how it is today.
+  - `corrections move ...` is the thing itself being moved by the server's word. The game eases the picture of
+    a soldier over, so players see less of it. My own soldier is never moved today, but for a pause.
   - Uncounted hits are rare. For a small change in them, use `--times 3`, with `--gun` and `--line` to
     keep it short.
   - Smoother often means later. When corrections get better, check `my screen behind the server`.

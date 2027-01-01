@@ -72,6 +72,7 @@ Measure :: enum {
 	Early,     // I was told of my hit before it landed on my screen (the scene bug_06)
 	Elsewhere, // others' explosions that aren't on my screen where they are on the server
 	On_Someone, // and those of them on a body, as I heard of the shot (the scene bug_01)
+	On_Me,     // and those on myself, of a shot that was flying on my screen
 	Double,    // shots that explode twice on the server (the scene bug_03)
 	Twice,     // wounds that are taken off twice on my screen (the scene bug_08)
 	Place,     // how far the others are from where the server had them on that tick
@@ -79,6 +80,12 @@ Measure :: enum {
 	Apart,     // how far the others are from where they see themselves right now
 	View,      // how many ticks my screen is behind the server
 	Moved,     // how far the others get moved by corrections
+	Moves,     // and how often, by a unit or more
+	Me_Moved,  // how far I get moved myself. Nothing today: a player's own soldier is the player's to say, but for a pause
+	Me_Moves,  // and how often
+	Flag_Moved, Flag_Moves, // the same of the flags on my screen,
+	Item_Moved, Item_Moves, // of guns lying about and kits,
+	Shot_Moved, Shot_Moves, // and of shots in flight, put where the server had them end
 	Thrown,    // how often my own soldier teleports
 	Told,      // ticks from pulling the trigger until the target knows it was hit
 	Covered,   // how often I learn of a hit when I'm already behind cover
@@ -208,6 +215,10 @@ quality_ctf :: proc(t: ^testing.T) {
 			for j in 0 ..< 6 {
 				mine := &its.soldiers[j]
 				if j == k {
+					if mine.alive {
+						sums[.Me_Moved].over += 1
+						sums[.Me_Moves].over += 1
+					}
 					was := &last[k].soldiers[k]
 					if !mine.alive || !was.alive || mine.life != was.life do continue
 					add(&sums[.Thrown], 1 if utils.length(mine.pos - was.pos) > THROWN else 0)
@@ -287,6 +298,15 @@ quality_ctf :: proc(t: ^testing.T) {
 		sums[.Flying].of += f64(count.flying)
 		add(&sums[.Elsewhere], f64(count.elsewhere), f64(count.others))
 		add(&sums[.On_Someone], f64(count.on_someone), f64(count.others))
+		add(&sums[.On_Me], f64(count.on_me), f64(count.others))
+		sums[.Moves].of += f64(count.corrected[.Others].times)
+		sums[.Me_Moved].of += f64(count.corrected[.Me].by)
+		sums[.Me_Moves].of += f64(count.corrected[.Me].times)
+		for to, what in ([netlab.Corrected][2]Measure{.Me = {}, .Others = {}, .Flags = {.Flag_Moved, .Flag_Moves}, .Items = {.Item_Moved, .Item_Moves}, .Shots = {.Shot_Moved, .Shot_Moves}}) {
+			if what == .Me || what == .Others do continue // those are told for each soldier alive
+			add(&sums[to[0]], f64(count.corrected[what].by), QUALITY_SECONDS * game.TICK_RATE)
+			add(&sums[to[1]], f64(count.corrected[what].times), QUALITY_SECONDS * game.TICK_RATE)
+		}
 		add(&sums[.Double], f64(count.double), f64(count.blasts - count.double))
 		add(&sums[.Twice], f64(count.twice), f64(count.wounds))
 	}
@@ -296,6 +316,7 @@ quality_ctf :: proc(t: ^testing.T) {
 	}
 	sums[.Left_Out] = {f64(snapshots_squeezed(lab) - squeezed), QUALITY_SECONDS * game.TICK_RATE * 6}
 	sums[.Moved].of = corrected
+	sums[.Moves].over = sums[.Moved].over
 
 	// The script reads this line: each measure as total/count.
 	said := strings.builder_make()

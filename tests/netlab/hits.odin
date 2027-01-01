@@ -20,6 +20,8 @@ NEVER :: 2 * game.TICK_RATE // a hit with no word of it for this long gets none
 NEAR :: f32(40)    // units: an explosion further from the server's is elsewhere
 SOON :: 10         // ticks: and one this much before the server's is another explosion
 @(private = "file")
+MOVED_LEAST :: f32(1) // units: under it the soldier was where it should be, but for the rounding on the wire
+@(private = "file")
 BLAST_NEVER :: 6 * game.TICK_RATE // no grenade or round flies for so long
 
 Hit_Count :: struct {
@@ -38,8 +40,14 @@ Hit_Count :: struct {
 	others:    int, // explosions of the others' shots on my screen
 	elsewhere: int, // those that went off elsewhere on the server, or later, or never
 	on_someone: int, // and of those, the ones on a body, as my screen heard of the shot and ran it up to now (the scene bug_01)
+	on_me:      int, // the ones on myself, of a shot that was flying on my screen: I am ahead there of where the server has me
 	wounds:    int, // wounds I was told of, anyone's, those of a tick to one target as one
 	twice:     int, // those after which my screen had less health than the server ever did (the scene bug_08)
+
+	corrected: [Corrected]struct { // what the server's word moved on my screen (corrections.odin)
+		times: int, // by MOVED_LEAST or more
+		by:    f32, // units, in all
+	},
 }
 
 // The server's word on a tick of its own, to hold a screen that shows that tick against.
@@ -63,8 +71,10 @@ Blast :: struct {
 	side:  int, // whose screen, by lab.clients
 	owner: game.Soldier_Id,
 	shot:  u32,
+	from:  Maybe(utils.Vec2), // where it was fired, if known: the numbers of the shots begin again with every life
 	pos:   utils.Vec2,
 	on_someone: bool, // it struck a body, in the tick the screen heard of the shot
+	on_me:      bool, // it struck the one whose screen it is, later than that
 }
 
 Hits :: struct {
@@ -73,6 +83,7 @@ Hits :: struct {
 	// When they came, in ticks, by [shooter][target], the oldest first: the messages don't say which
 	// bullet a wound is from.
 	landed, wounds: [6][6][dynamic]int,
+	began: Maybe(int), // the first tick counted
 	past:  [256]Past, // by tick
 	mine:  [6][dynamic]Landed, // by the shooter
 	real:  [dynamic]Blast, // the server's explosions
@@ -92,11 +103,17 @@ hits_destroy :: proc(h: ^Hits) {
 
 // After every tick, `now` counting them. With a `gun`, only what that one hits.
 hits_tick :: proc(h: ^Hits, lab: ^Lab, now: int, gun: Maybe(res.Weapon) = nil) {
+	if h.began == nil do h.began = now
 	server_seen(h, lab, now, gun)
 	for c, k in lab.clients do if c.made {
+		c.watched = true
 		count := &h.counts[k]
 		blown := blasts_seen(h, lab, k, now, gun)
 		wounds_seen(h, lab, k, gun)
+		for moved in sa.slice(&c.corrections) {
+			count.corrected[moved.what].by += moved.by
+			if moved.by >= MOVED_LEAST do count.corrected[moved.what].times += 1
+		}
 		me := client_me(c)
 		on_corpse: [6]bool // who was dead already as my bullet landed in this tick
 		for event in sa.slice(&c.world.output.events) {
@@ -110,7 +127,7 @@ hits_tick :: proc(h: ^Hits, lab: ^Lab, now: int, gun: Maybe(res.Weapon) = nil) {
 				tick := c.world.world.tick
 				then := &h.past[tick % len(h.past)]
 				shot := blown if hit.part == 0 else shot_of(c, hit)
-				append(&h.mine[k], Landed{now, tick, hit.target, then.tick == tick && then.soldiers[k].shots < shot})
+				append(&h.mine[k], Landed{now, tick, hit.target, then.tick == tick && (then.soldiers[k].shots < shot || then.soldiers[k].life != me.vitals.life)})
 			}
 			if told_first := &h.wounds[k][j]; len(told_first) > 0 {
 				ordered_remove(told_first, 0)
@@ -176,8 +193,24 @@ server_seen :: proc(h: ^Hits, lab: ^Lab, now: int, gun: Maybe(res.Weapon)) {
 			h.counts[k].double += 1
 			break
 		}
-		append(&h.real, Blast{now = now, owner = end.owner, shot = end.shot, pos = end.pos})
+		from: Maybe(utils.Vec2)
+		if b, known := blown_up(g, end.owner, end.pos); known do from = b.fired_from
+		append(&h.real, Blast{now = now, owner = end.owner, shot = end.shot, from = from, pos = end.pos})
 	}
+}
+
+// The bullet of an explosion in this tick, which doesn't say which it was. The bullet has ended in the same
+// tick, told before the explosion on a wall and after it on a body, and its slot still has it, unless a shot
+// heard later in the tick has taken that.
+@(private = "file")
+blown_up :: proc(g: ^game.Game, owner: game.Soldier_Id, pos: utils.Vec2) -> (b: ^game.Bullet, ok: bool) {
+	for event in sa.slice(&g.output.events) {
+		end := event.(game.Bullet_Ended) or_continue
+		its := &g.world.bullets[end.bullet]
+		if end.owner != owner || its.owner != owner || its.style != .M79 && its.style != .LAW && its.style != .Frag_Grenade do continue
+		if b == nil || end.pos == pos do b = its
+	}
+	return b, b != nil
 }
 
 // The explosions on client k's screen, the others' held against the server's; and the shot of k's own
@@ -185,41 +218,43 @@ server_seen :: proc(h: ^Hits, lab: ^Lab, now: int, gun: Maybe(res.Weapon)) {
 @(private = "file")
 blasts_seen :: proc(h: ^Hits, lab: ^Lab, k: int, now: int, gun: Maybe(res.Weapon)) -> (mine: u32) {
 	c := lab.clients[k]
-	at: Maybe(utils.Vec2) // an explosion doesn't say whose shot it was: the bullet's end, next, does
-	for event in sa.slice(&c.world.output.events) {
-		#partial switch e in event {
-		case game.Explosion:
-			at = e.pos
-		case game.Bullet_Ended:
-			pos := at.? or_continue
-			at = nil
-			if e.pos != pos do continue // another bullet's: a second blast of one shot ends nothing
-			b := &c.world.world.bullets[e.bullet] // it is there still, if no other was fired since
-			if e.owner == c.line.slot do mine = b.shot
-			else if only, is := gun.?; !is || e.weapon == only {
-				struck := e.weapon == .Frag_Grenade // one just thrown goes off on nothing else, and gives no wound but the blast's
-				for other in sa.slice(&c.world.output.events) do if hit, is_hit := other.(game.Hit); is_hit {
-					struck ||= hit.shooter == e.owner && hit.weapon == e.weapon && hit.part > 0 // a blast alone has no part
-				}
-				heard := b.catch_up > 0 && b.catch_up == b.catch_up_start // it goes down from the next tick on
-				append(&h.shown, Blast{now, k, e.owner, b.shot, pos, struck && heard})
-			}
+	events := sa.slice(&c.world.output.events)
+	for event in events {
+		blast := event.(game.Explosion) or_continue
+		if only, is := gun.?; is && blast.weapon != only do continue
+		b := blown_up(c.world, blast.owner, blast.pos) or_continue
+		if blast.owner == c.line.slot {
+			mine = b.shot
+			continue
 		}
+		again := false // the one shot, twice
+		for seen in h.shown do again ||= seen.now == now && seen.side == k && seen.owner == b.owner && seen.shot == b.shot
+		if again do continue
+		struck, me := blast.weapon == .Frag_Grenade, false // one just thrown goes off on nothing else, and gives no wound but the blast's
+		for other in events do if hit, is_hit := other.(game.Hit); is_hit {
+			if hit.shooter != blast.owner || hit.weapon != blast.weapon || hit.part == 0 do continue // a blast alone has no part
+			struck = true
+			me ||= hit.target == c.line.slot
+		}
+		heard := b.catch_up > 0 && b.catch_up == b.catch_up_start // it goes down from the next tick on
+		append(&h.shown, Blast{now, k, b.owner, b.shot, b.fired_from, blast.pos, struck && heard, me && !heard})
 	}
 	for i := 0; i < len(h.shown); {
 		seen := h.shown[i]
 		real: Maybe(Blast)
-		for b in h.real do if b.owner == seen.owner && b.shot == seen.shot do real = b
+		for b in h.real do if b.owner == seen.owner && b.shot == seen.shot && utils.length((b.from.? or_else seen.from.?) - seen.from.?) < 1 do real = b
 		b, went := real.?
 		if seen.side != k || !went && now - seen.now < BLAST_NEVER {
 			i += 1
 			continue
 		}
 		ordered_remove(&h.shown, i)
+		if !went && seen.now - h.began.? < game.TICK_RATE do continue // the server's may have been before the first tick
 		h.counts[k].others += 1
 		if went && utils.length(seen.pos - b.pos) <= NEAR && b.now - seen.now <= SOON do continue
 		h.counts[k].elsewhere += 1
 		if seen.on_someone do h.counts[k].on_someone += 1
+		if seen.on_me do h.counts[k].on_me += 1
 	}
 	return
 }

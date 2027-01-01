@@ -59,6 +59,7 @@ MEASURES = [
     ("IS WHAT I SEE OF THE SHOTS TRUE?", [
         ("Elsewhere", "others' explosions that aren't where the server's are", "%", 100, 2),
         ("On_Someone", "  of them, on someone as I hear of the shot", "%", 100, 2),
+        ("On_Me", "  of them, on me while the server's flies past me", "%", 100, 2),
         ("Double", "shots that explode twice on the server", "%", 100, 2),
         ("Twice", "wounds taken off twice on my screen", "%", 100, 2),
     ]),
@@ -68,7 +69,16 @@ MEASURES = [
         ("Apart", "off from where they have themselves right now", "units", 1, 1),
     ]),
     ("DOES IT MOVE SMOOTHLY?", [
-        ("Moved", "the others put right, a second", "units", 60, 2),
+        ("Moved", "corrections move each other player, a second", "units", 60, 2),
+        ("Moves", "  how many of them, a minute", "", 3600, 1),
+        ("Me_Moved", "corrections move me, a second", "units", 60, 2),
+        ("Me_Moves", "  how many of them, a minute", "", 3600, 1),
+        ("Flag_Moved", "corrections move flags on a screen, a minute", "units", 3600, 1),
+        ("Flag_Moves", "  how many of them, a minute", "", 3600, 1),
+        ("Item_Moved", "corrections move guns and kits, a minute", "units", 3600, 1),
+        ("Item_Moves", "  how many of them, a minute", "", 3600, 1),
+        ("Shot_Moved", "corrections move shots in flight, a minute", "units", 3600, 1),
+        ("Shot_Moves", "  how many of them, a minute", "", 3600, 1),
         ("Thrown", "times I am thrown about myself, a minute", "", 3600, 2),
     ]),
     ("HOW LATE IS IT?", [
