@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """What the netcode makes of a line for those who play on it: whether their hits count, whether
 the others are where they are shown, how late it all is, how long it takes to mend. Three on
-three in the netlab, played by bots, on five lines (tests/benchmark/quality_test.odin).
+three in the netlab, played by bots, on five lines, all with one gun and then all with another
+(tests/benchmark/quality_test.odin).
 
   scripts/netlab-quality.py --keep     before a change: play, and keep what came of it
   scripts/netlab-quality.py            after it: play, and say what changed since
-  scripts/netlab-quality.py --seeds 48 more matches, for a smaller change or a rarer fault
+  scripts/netlab-quality.py --times 3  three times the matches, for a smaller change or a rarer fault
+  scripts/netlab-quality.py --gun m79 --line jitter
+                                       that gun and line alone
 
 A run of the same code is the same to the digit. But a change to the netcode changes what the
 bots see, so what they do, and each match becomes another: single ones can't be held against
-each other. So every line is played on many seeds, and a difference counts as a change only if
-shuffling the matches between before and after next to never makes one as large.
+each other. So every gun is played on every line many times over, and a difference counts as a
+change only if shuffling the matches between before and after next to never makes one as large.
 
 build/netlab/quality/report.txt has what was said, results.json the numbers.
 """
@@ -37,11 +40,18 @@ LINES = {
     "loss": "150 ms, one packet in twenty lost",
     "outage": "150 ms, and one player after another cut off for half a second",
 }
+GUNS = {
+    "steyr": ("a stream of bullets", 8),
+    "m79": ("blasts", 16),
+    "barrett": ("one shot, that must be right", 16),
+    "spas12": ("pellets, many at once", 8),
+}  # and how many matches: those that seldom hit get more. Under 8 of one, luck alone
+# can't be ruled out (CHANCE)
 # The test's name for it, what it is, its unit, what the test's number is times for that, digits.
 MEASURES = [
     ("DO MY HITS COUNT?", [
         ("Uncounted", "hits on my screen that never counted", "%", 100, 2),
-        ("Unseen", "my hits that counted, unseen on my screen", "%", 100, 2),
+        ("Unseen", "hits that count before I see them land, or unseen", "%", 100, 2),
     ]),
     ("ARE THE OTHERS WHERE I SEE THEM?", [
         ("Place", "off from where the server had them that tick", "units", 1, 3),
@@ -61,8 +71,8 @@ MEASURES = [
         ("Mended", "after the line is back", "ms", TICK_MS, 0),
     ]),
 ]
-CHANCE = 0.001  # a change is one that chance makes this seldom: some fifty numbers are looked at
-SHUFFLES = 5000
+CHANCE = 0.0003  # a change is one that luck makes this seldom: some 250 numbers are looked at
+SHUFFLES = 10000
 
 said = []
 
@@ -90,13 +100,13 @@ def build():
     return program
 
 
-def play(program, line, seed):
+def play(program, line, gun, seed):
     """A match: each measure's sum and how often it was looked for."""
     done = subprocess.run([str(program)], cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                          errors="replace", env=os.environ | {"QUALITY_LINE": line, "QUALITY_SEED": str(seed)})
-    numbers = re.search(r"^quality: line=\S+ seed=\d+ (.*)", done.stdout, re.M)
+                          errors="replace", env=os.environ | {"QUALITY_LINE": line, "QUALITY_GUN": gun, "QUALITY_SEED": str(seed)})
+    numbers = re.search(r"^quality: line=\S+ gun=\S+ seed=\d+ (.*)", done.stdout, re.M)
     if done.returncode or not numbers:
-        raise RuntimeError(f"{done.stdout[-3000:]}\n{line}, seed {seed}: the run failed (exit {done.returncode})")
+        raise RuntimeError(f"{done.stdout[-3000:]}\n{line}, {gun}, seed {seed}: the run failed (exit {done.returncode})")
     return {name: [float(of), float(over)] for name, of, over in re.findall(r"(\w+)=([-\d.]+)/(\d+)", numbers[1])}
 
 
@@ -105,101 +115,126 @@ def ratio(matches):
     return sum(m[0] for m in matches) / over if over else None
 
 
-def give(matches):
-    """How far the number may be off for the matches played being these: two standard errors,
-    each match left out in turn."""
-    n = len(matches)
-    of, over = sum(m[0] for m in matches), sum(m[1] for m in matches)
-    without = [(of - m[0]) / (over - m[1]) for m in matches if over - m[1]]
-    if len(without) < 2:
-        return 0
-    mean = sum(without) / len(without)
-    return 2 * ((n - 1) / n * sum((w - mean) ** 2 for w in without)) ** 0.5
+def mean(guns):
+    """Of each gun's number, all weighing the same however often they hit."""
+    numbers = [n for n in map(ratio, guns) if n is not None]
+    return sum(numbers) / len(numbers) if numbers else None
 
 
-def by_chance(a, b):
-    """How often matches shuffled between the two sides come as far apart as these did."""
-    real = abs(ratio(a) - ratio(b))
-    everyone, rng, as_far = a + b, random.Random(1), 0
-    of, over = sum(m[0] for m in everyone), sum(m[1] for m in everyone)
-    for done in range(1, SHUFFLES + 1):
-        some = rng.sample(everyone, len(a))
-        x, n = sum(m[0] for m in some), sum(m[1] for m in some)
-        if n and over - n and abs(x / n - (of - x) / (over - n)) >= real * (1 - 1e-9):
+def give(guns):
+    """How far the mean may be off for the matches played being these: two standard errors, each
+    match left out in turn."""
+    squares = 0
+    for matches in guns:
+        n = len(matches)
+        of, over = sum(m[0] for m in matches), sum(m[1] for m in matches)
+        without = [(of - m[0]) / (over - m[1]) for m in matches if over - m[1]]
+        if len(without) > 1:
+            middle = sum(without) / len(without)
+            squares += (n - 1) / n * sum((w - middle) ** 2 for w in without)
+    return 2 * squares ** 0.5 / len(guns)
+
+
+def by_luck(a, b):
+    """Whether matches shuffled between the two sides, each gun's among themselves, come as far
+    apart as these did more than next to never."""
+    real, rng, as_far = abs(mean(a) - mean(b)) * (1 - 1e-9), random.Random(1), 0
+    for _ in range(SHUFFLES):
+        x, y = [], []
+        for mine, theirs in zip(a, b):
+            both = mine + theirs
+            rng.shuffle(both)
+            x.append(both[:len(mine)])
+            y.append(both[len(mine):])
+        m, n = mean(x), mean(y)
+        if m is not None and n is not None and abs(m - n) >= real:
             as_far += 1
-            if as_far >= 20 and done <= SHUFFLES // 2:  # chance enough already
-                return as_far / done
-    return as_far / SHUFFLES
+            if as_far >= CHANCE * SHUFFLES:
+                return True
+    return False
 
 
 def report(now, was):
-    seeds = len(next(iter(now["lines"].values())))
+    first = next(iter(now["lines"].values()))
+    guns = list(first)
     say("WHAT THE NETCODE MAKES OF A LINE, for those who play on it\n")
-    say(f"Three on three on ctf_Ash, played by bots, all six on the same line: {seeds} matches of {now['seconds']:.0f} s on each.")
-    say("Less is better in all of it. ± is how far the number may be off by the luck of the matches.")
+    say(f"Three on three on ctf_Ash, played by bots, all six on the same line with the same gun and no")
+    say(f"grenades. Of each gun on each line, matches of {now['seconds']:.0f} s, and the hits in all of them:")
+    for gun in guns:
+        hits = sum(m["Uncounted"][1] for line in now["lines"].values() for m in line[gun])
+        say(f"  {gun:<8} {len(first[gun]):>3}  {hits:>7,.0f} hits  {GUNS[gun][0]}")
+    say("Less is better in all of it. ± is how far the mean of the guns may be off by the luck of the matches.")
     same = was and was["lines"] == now["lines"]
     if same:
         say("THE SAME AS BEFORE, to the digit: nothing that the players could see has changed.")
     elif was:
-        say("The change is since the run kept before; a blank verdict: no more than luck would make of it.")
-    better, worse = [], []
+        say("* is a change since the run kept before, beyond what luck makes of it: they are listed at the end.")
+    changes = []
     for line, about in LINES.items():
         if line not in now["lines"]:
             continue
         say(f"\n{line.upper()}: {about}")
+        say(f"{'':<62}{'mean':>9} {'':<8}" + "".join(f"{gun:>10}" for gun in guns))
         for question, measures in MEASURES:
             rows = []
             for name, label, unit, times, digits in measures:
-                matches = [m[name] for m in now["lines"][line]]
-                value = ratio(matches)
-                if value is None:
+                show = lambda x: "-" if x is None else f"{x * times:,.{digits}f}"
+                of = {gun: [m[name] for m in now["lines"][line][gun]] for gun in guns}
+                if mean(of.values()) is None:
                     continue
-                show = lambda x: f"{x * times:,.{digits}f}"
-                text = f"    {label:<46}{show(value):>9} {unit:<6}±{show(give(matches)):<7}"
-                if was and not same and line in was["lines"]:
-                    before = [m[name] for m in was["lines"][line]]
-                    old = ratio(before)
-                    if old is not None:
-                        text += f"  was {show(old):>8}"
-                        if old != value and by_chance(matches, before) < CHANCE:
-                            (worse if value > old else better).append(f"{line}: {label}, {show(old)} -> {show(value)} {unit}".rstrip())
-                            text += "  WORSE" if value > old else "  BETTER"
-                rows.append(text.rstrip())
+                cells = []
+                for column, some in [("all guns", guns)] + ([(g, [g]) for g in guns] if len(guns) > 1 else []):
+                    here = [of[g] for g in some]
+                    value, mark = mean(here), ""
+                    if was and not same and value is not None:
+                        before = [[m[name] for m in was["lines"][line][g]] for g in some]
+                        old = mean(before)
+                        if old is not None and old != value and not by_luck(here, before):
+                            mark = "*"
+                            changes.append((value > old, line, label, column, f"{show(old)} -> {show(value)} {unit}".rstrip()))
+                    cells.append(mark + show(value))
+                unit = f", {unit}" if unit else ""
+                rows.append(f"    {label + unit:<58}{cells[0]:>9} ±{show(give(list(of.values()))):<7}" + "".join(f"{c:>10}" for c in cells[1:]))
             if rows:
                 say(f"  {question}")
                 for text in rows:
                     say(text)
     if was and not same:
         say("\nWHAT CHANGED")
-        for title, changes in (("WORSE", worse), ("BETTER", better)):
-            for change in changes:
-                say(f"  {title:<7} {change}")
-        if not better and not worse:
+        for worse, line, label, column, text in sorted(changes, key=lambda c: not c[0]):
+            say(f"  {'WORSE' if worse else 'BETTER':<7}{line:<7} {column:<9} {label}: {text}")
+        if not changes:
             say("  Nothing beyond what luck makes of it.")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--keep", action="store_true", help='keep what comes of it as the "before" of the next')
-    parser.add_argument("--seeds", type=int, default=24, help="matches on each line (24)")
+    parser.add_argument("--times", type=int, default=1, help="as many matches as usual times this")
     parser.add_argument("--first-seed", type=int, default=1, help="others than the usual ones, to see what luck does")
     parser.add_argument("--line", choices=LINES, action="append", help="only this one (may be given again)")
+    parser.add_argument("--gun", choices=GUNS, action="append", help="only this one (may be given again)")
     args = parser.parse_args()
-    if args.seeds < 8:
-        parser.error("it takes 8 matches at least to tell a change from luck")
+    if args.times < 1:
+        parser.error("--times is 1 at least")
     kept = KEPT / "results.json"
     was = json.loads(kept.read_text()) if kept.exists() and not args.keep else None
+    for line in args.line or LINES if was else ():
+        for gun in args.gun or GUNS:
+            if not was["lines"].get(line, {}).get(gun):
+                sys.exit(f"the run before didn't play the {gun} on the {line} line: --keep another")
     program = build()
-    lines, seeds = args.line or list(LINES), range(args.first_seed, args.first_seed + args.seeds)
-    print(f"playing {len(lines) * len(seeds)} matches...", flush=True)
-    with concurrent.futures.ThreadPoolExecutor(max(1, (os.cpu_count() or 2) // 2)) as pool:
-        matches = {line: [pool.submit(play, program, line, seed) for seed in seeds] for line in lines}
+    lines, guns = args.line or list(LINES), args.gun or list(GUNS)
+    seeds = {gun: range(args.first_seed, args.first_seed + GUNS[gun][1] * args.times) for gun in guns}
+    print(f"playing {len(lines) * sum(map(len, seeds.values()))} matches...", flush=True)
+    with concurrent.futures.ThreadPoolExecutor(max(1, (os.cpu_count() or 2) * 3 // 4)) as pool:
+        matches = {line: {gun: [pool.submit(play, program, line, gun, seed) for seed in seeds[gun]] for gun in guns} for line in lines}
         try:
-            results = {line: [m.result() for m in of] for line, of in matches.items()}
+            results = {line: {gun: [m.result() for m in of] for gun, of in each.items()} for line, each in matches.items()}
         except RuntimeError as failed:
             pool.shutdown(cancel_futures=True)
             sys.exit(str(failed))
-    now = {"seconds": results[lines[0]][0]["View"][1] / 6 / 60, "lines": results}
+    now = {"seconds": results[lines[0]][guns[0]][0]["View"][1] / 6 / 60, "lines": results}
     if was and was["seconds"] != now["seconds"]:
         sys.exit("the run before was of matches of another length: not compared")
     print()

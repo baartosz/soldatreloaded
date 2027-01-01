@@ -820,7 +820,8 @@ alone is worth a few percent.
 
 Those are what the netcode costs. What it makes of a line for those who play on it, whether their
 hits count, the others are where they are shown, how late it all is and how soon it mends, is told
-for five lines: a clean one, a ping of 150, jitter, loss, and a line that goes out:
+for five lines: a clean one, a ping of 150, jitter, loss, and a line that goes out, each played
+with everyone on the Steyr, the M79, the Barrett and the SPAS-12 in turn:
 
 ```bash
 scripts/netlab-quality.py --keep   # before a change

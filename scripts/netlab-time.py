@@ -137,7 +137,7 @@ def report(now, was, core, speed, load, runs):
         + (f", governor {governor.read_text().strip()}" if governor.exists() else ""))
     say(f"  {' and '.join(str(len(r.builds)) for _, r in sides)} builds, {runs} runs of each; the machine's load before them was {load:.1f}")
     say("  " + ", ".join(p.replace("=", " ") for p in now.match.split() if not p.startswith("game=")))
-    if was and was.match != now.match:
+    if was and was.match.split("game=")[1] != now.match.split("game=")[1]:  # not the bytes sent: they may change alone
         say("  ANOTHER MATCH than the one before: part of any change is the work's, not the code's")
     say(f"\n  {'':<26}{'mean':>10}{'median':>11}{'99th':>11}{'worst':>11}{'of a tick':>12}   the builds' means")
     for who, label in enumerate(("the server, for all", "one client")):

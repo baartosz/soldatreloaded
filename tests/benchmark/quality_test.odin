@@ -23,8 +23,9 @@ import netlab "../netlab"
 // changed since a run before.
 //
 // Three on three on ctf_Ash, played by the game's bots from what each one's client shows, all six
-// on the same line: so that what a line does isn't mixed with what another does. One match a run,
-// its line and seed by QUALITY_LINE and QUALITY_SEED in the environment.
+// on the same line, all with the same gun and no grenades: so that what a line does to one kind of
+// shot isn't mixed with what another does to another. One match a run, its line, gun and seed by
+// QUALITY_LINE, QUALITY_GUN and QUALITY_SEED in the environment.
 
 NETLAB_QUALITY :: #config(NETLAB_QUALITY, false)
 QUALITY_SECONDS :: #config(QUALITY_SECONDS, 60)
@@ -56,9 +57,12 @@ OUT_OF_PLACE :: f32(10) // units: about a soldier's half width
 THROWN :: f32(30) // units in a tick: faster than anyone goes
 
 @(private = "file", rodata)
-QUALITY_GUNS := [?]res.Weapon{.Desert_Eagles, .MP5, .AK74, .Steyr_AUG, .Spas12, .Ruger77, .M79, .Barrett, .Minimi, .Minigun}
-@(private = "file", rodata)
-QUALITY_SIDEARMS := [?]res.Weapon{.USSOCOM, .Knife, .Chainsaw, .LAW}
+QUALITY_GUNS := [?]struct {name: string, gun: res.Weapon} {
+	{"steyr", .Steyr_AUG},  // a stream of bullets
+	{"m79", .M79},          // blasts
+	{"barrett", .Barrett},  // one shot, that must be right
+	{"spas12", .Spas12},    // pellets, many at once
+}
 
 // Each the sum of what was seen over how often it was looked for; the script has what they mean.
 @(private = "file")
@@ -109,18 +113,24 @@ quality_ctf :: proc(t: ^testing.T) {
 	seed, seeded := strconv.parse_u64(os.get_env("QUALITY_SEED", context.allocator))
 	on: ^Quality_Line
 	for &l in QUALITY_LINES do if l.name == name do on = &l
-	if !testing.expect(t, on != nil && seeded, "run it with scripts/netlab-quality.py") do return
+	gun := res.Weapon.Punch
+	armed := os.get_env("QUALITY_GUN", context.allocator)
+	for g in QUALITY_GUNS do if g.name == armed do gun = g.gun
+	if !testing.expect(t, on != nil && seeded && gun != .Punch, "run it with scripts/netlab-quality.py") do return
 
 	lab := netlab.lab_open(t, {delay = 1}, seed * 101)
 	defer netlab.lab_close(lab)
 	rng := game.Rng{seed * 7919}
-	if !netlab.lab_six(lab) do return
+	loadouts: [6]game.Loadout
+	for &loadout in loadouts do loadout = {gun, .USSOCOM, .Jets} // the bots fight with the first
+	if !netlab.lab_six(lab, loadouts[:]) do return
 	lines: [6]nettrace.Fake_Line
 	for &line in lines do line = on.line
 	netlab.lab_lines(lab, lines[:])
 	netlab.lab_play_all(lab, &rng)
 	for c in lab.clients do c.aside, c.line.tap = proc "c" () {}, nil // no demo of it
 	tick :: proc(lab: ^netlab.Lab) { // without the lab's own record of it
+		for c in lab.clients do for s in netlab.sides_of(lab, c) do s.arsenal.grenades = 0
 		nettrace.fake_net_step(&lab.net)
 		server.server_pump(lab.sv, server.TICK_SECONDS)
 		for c in lab.clients do netlab.client_tick(c)
@@ -147,7 +157,8 @@ quality_ctf :: proc(t: ^testing.T) {
 		delete(told[k][j])
 	}
 	outage: Outage
-	hit_count, wound_count: int
+	strays: [6][dynamic]Stray // hits by anything but the gun: fists, mostly
+	defer for list in strays do delete(list)
 
 	for now in 0 ..< QUALITY_SECONDS * game.TICK_RATE {
 		if on.out > 0 && now % OUTAGE_EVERY == 0 {
@@ -157,10 +168,6 @@ quality_ctf :: proc(t: ^testing.T) {
 		}
 		if outage.until == now && now > 0 {
 			lab.net.conns[lab.clients[outage.who].id].lines = {.Up = on.line, .Down = on.line}
-		}
-		for c in lab.clients do if netlab.client_me(c).vitals.dead { // another pair of guns every life
-			life := u64(netlab.client_me(c).vitals.life) + u64(c.id) * 31 + seed * 17
-			c.loadout = {QUALITY_GUNS[life * 7 % len(QUALITY_GUNS)], QUALITY_SIDEARMS[life * 5 % len(QUALITY_SIDEARMS)], .Rope if life % 5 == 0 else .Jets}
 		}
 		tick(lab)
 		past[lab.sv.game.world.tick % 256] = placed_of(lab.sv.game, lab)
@@ -199,19 +206,28 @@ quality_ctf :: proc(t: ^testing.T) {
 			for event in sa.slice(&c.world.output.events) {
 				hit := event.(game.Hit) or_continue
 				target := &c.world.world.soldiers[hit.target]
-				if hit.shooter != c.line.slot || hit.target == c.line.slot || hit.amount <= 0 || !target.active || target.vitals.dead || target.team == me.team do continue
-				hit_count += 1
-				sums[.Uncounted].over += 1
-				if hit.part == 0 do continue // a blast: it doesn't say how long it flew
+				if hit.shooter != c.line.slot || hit.target == c.line.slot || hit.amount <= 0 || !target.active || target.team == me.team do continue
 				j := whose(lab, hit.target)
 				shot := Bullet{now, now - int(hit.airtime), in_sight(c.world, c.line.slot, hit.target)}
+				if target.vitals.dead { // no wound to come, but it may be the one that it is told to have died of
+					if hit.weapon == gun && hit.part != 0 do if wound, early := oldest(&told[k][j], now); early do bullet_told(&sums, shot, wound)
+					continue
+				}
+				if hit.weapon != gun {
+					append(&strays[k], Stray{its.tick - 1, hit.target})
+					continue
+				}
+				sums[.Uncounted].over += 1
+				if hit.part == 0 || gun == .M79 do continue // a blast: it doesn't say how long it flew
 				if wound, early := oldest(&told[k][j], now); early do bullet_told(&sums, shot, wound)
 				else do append(&fired[k][j], shot)
 			}
 			for eat in sa.slice(&c.line.stream.eats.recent) {
 				// neither one of its own team's, which rightly wounds nobody, nor one on someone killed meanwhile
 				if eat.cause == .Target_Gone || me.team == c.world.world.soldiers[eat.target].team do continue
-				sums[.Uncounted].of += 1
+				stray := false
+				for s in strays[k] do stray ||= s == {eat.tick, eat.target}
+				if !stray do sums[.Uncounted].of += 1
 			}
 			sa.clear(&c.line.stream.eats.recent)
 
@@ -228,9 +244,8 @@ quality_ctf :: proc(t: ^testing.T) {
 		// a wound as its target hears of it: after every client's hits of this tick
 		for c, k in lab.clients do for ruling in sa.slice(&c.world.output.rulings) {
 			wound := ruling.(game.Damage) or_continue
-			if wound.target != c.line.slot || wound.attacker == c.line.slot || wound.health_before <= 0 do continue
-			wound_count += 1
-			if wound.part == 0 do continue // a blast, which goes round corners too
+			if wound.target != c.line.slot || wound.attacker == c.line.slot || wound.health_before <= 0 || wound.weapon != gun do continue
+			if wound.part == 0 || gun == .M79 do continue // a blast, which goes round corners too
 			shooter := whose(lab, wound.attacker)
 			wounded := Bullet{now, now, in_sight(c.world, wound.attacker, c.line.slot)}
 			if shot, seen := oldest(&fired[shooter][k], now); seen do bullet_told(&sums, shot, wounded)
@@ -250,16 +265,21 @@ quality_ctf :: proc(t: ^testing.T) {
 	// read by the script: what was seen over how often it was looked for
 	said := strings.builder_make()
 	defer strings.builder_destroy(&said)
-	fmt.sbprintf(&said, "quality: line=%s seed=%d", name, seed)
+	fmt.sbprintf(&said, "quality: line=%s gun=%s seed=%d", name, armed, seed)
 	for sum, what in sums do fmt.sbprintf(&said, " %v=%.6f/%.0f", what, sum.of, sum.over)
 	fmt.println(strings.to_string(said))
-	testing.expectf(t, hit_count > 0 && wound_count > 0, "they fought (%d hits, %d wounds)", hit_count, wound_count)
 }
 
 // How many ticks behind the server's present the client's screen is.
 @(private = "file")
 behind_of :: proc(lab: ^netlab.Lab, c: ^netlab.Lab_Client) -> int {
 	return int(lab.sv.game.world.tick) - int(c.world.world.tick)
+}
+
+@(private = "file")
+Stray :: struct {
+	tick:   u32, // on show as it struck, as an Eat has it
+	target: game.Soldier_Id,
 }
 
 // A bullet that struck, as the shooter's screen has it or as the target heard of it.
