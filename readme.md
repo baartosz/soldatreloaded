@@ -787,8 +787,9 @@ had a player do, or what was seen to happen in that very run, never what the net
 to make of it: so they stay true as it changes. The tests pass whatever it does, so long as the
 scenes play out. [docs/netcode-strips.md](docs/netcode-strips.md) is how to write one.
 
-Four benchmarks of the netcode are in `tests/benchmark`, off unless asked for. Each plays the same
-match every time. The bytes sent in play are weighed by:
+Four benchmarks of the netcode are in `tests/benchmark`, off unless asked for:
+[its readme](tests/benchmark/README.md) says how to use them and read what they say. Each plays
+the same match every time. The bytes sent in play are weighed by:
 
 ```bash
 odin test tests/benchmark -define:NETLAB_PAYLOAD=true
