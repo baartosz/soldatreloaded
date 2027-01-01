@@ -114,6 +114,19 @@ blasts_found :: proc(s: ^Strip, side: int, who: string, what: string, weapon: re
 	strip_found(s, .bad if away > NEAR || early > 10 else .good, "%s: the %s explodes %.0f units from where it does on the server, %d ms %s", who, what, away, strip_ms(abs(early)), "earlier" if early > 0 else "later")
 }
 
+// The counters say the same of John's one shot as the scene saw for itself: when John was told of the
+// hit, and when it landed on John's screen, 0 for never. It fails only if the counting is wrong, not
+// if the netcode changes what happens.
+@(private = "file")
+counted_right :: proc(s: ^Strip, told_at, hit_at: int, loc := #caller_location) {
+	strip_counts(s)
+	n := s.hits.counts[0]
+	late := hit_at - told_at if told_at > 0 && hit_at > 0 else 0
+	lab_expect(s.lab, s.uncounted[0] == int(hit_at > 0 && told_at == 0), "uncounted %d: told %d, hit %d", s.uncounted[0], told_at, hit_at, loc = loc)
+	lab_expect(s.lab, n.unseen == int(told_at > 0 && hit_at == 0 || late >= EARLY_MOST), "unseen %d: told %d, hit %d", n.unseen, told_at, hit_at, loc = loc)
+	lab_expect(s.lab, n.early == int(late > 0 && late < EARLY_MOST), "early %d: told %d, hit %d", n.early, told_at, hit_at, loc = loc)
+}
+
 // ---------------------------------------------------------------------------------
 // The faults known
 
@@ -283,6 +296,8 @@ bug_04_hit_not_counted :: proc(t: ^testing.T) {
 	hits, damage := hits_of(&s, 0)
 	strip_found(&s, .plain if seen == 0 else .good if hits >= seen else .bad, "%d of John's %d hits count, for %.0f damage", hits, seen, damage)
 	if apart > 0 do strip_found(&s, .bad if apart > 5 else .good, "In the tick of the hit, John's screen has Kate %.0f units from where the server had Kate in that tick", apart)
+	strip_counts(&s)
+	lab_expect(lab, s.uncounted[0] == max(seen - hits, 0), "uncounted %d: %d hits on John's screen, %d on the server", s.uncounted[0], seen, hits)
 }
 
 // As bug_04, with a round that flies for longer: Kate's late packets are timed to come in the very
@@ -338,6 +353,8 @@ bug_05_explosion_elsewhere :: proc(t: ^testing.T) {
 	_, on_screen := hits_of(&s, 1)
 	_, real := hits_of(&s, 0)
 	strip_found(&s, .bad if on_screen > 0 && real == 0 else .plain, "It does %.0f damage to Kate on John's screen, and %.0f on the server", on_screen, real)
+	strip_counts(&s)
+	lab_expect(lab, (s.uncounted[0] > 0) == (on_screen > 0 && real == 0), "uncounted %d: %.0f damage on John's screen, %.0f on the server", s.uncounted[0], on_screen, real)
 }
 
 @(test)
@@ -1652,6 +1669,7 @@ bug_06_told_before_the_hit :: proc(t: ^testing.T) {
 	case:                             strip_found(&s, .good, "John's screen is told of the hit %d ms after the bullet hits Kate there", strip_ms(told_at - hit_at))
 	}
 	if short > 0 do strip_found(&s, .bad, "As it is told, the bullet is still %.0f units short of Kate on John's screen", short)
+	counted_right(&s, told_at, hit_at)
 }
 
 // As bug_06, with a hit that never comes on John's screen. Kate jumps, and Kate's packets from the jump
@@ -1732,4 +1750,5 @@ bug_07_hit_never_seen :: proc(t: ^testing.T) {
 	}
 	if told_at > 0 && hit_at == 0 && passed > 0 do strip_found(&s, .bad, "John's screen is told of the hit %d ms after the bullet went past Kate there", strip_ms(told_at - passed))
 	if apart > 0 do strip_found(&s, .bad if apart > 5 else .good, "In the tick Kate's packets come, John's screen has Kate %.0f units from where the server had Kate in that tick", apart)
+	counted_right(&s, told_at, hit_at)
 }

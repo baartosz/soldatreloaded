@@ -74,6 +74,10 @@ Strip :: struct {
 	events: [dynamic]Strip_Event,
 	key:    int, // the last one's tick
 	zero:   int,
+	hits:   Hits, // counted from strip_begin on
+	uncounted: [6]int, // hits on a player's screen that the server never counted, by lab.clients
+	too_late: [6]int, // and those it didn't as the target died meanwhile, which is no fault
+	settled: bool, // strip_counts has run
 }
 
 strip_open :: proc(lab: ^Lab, title, about: string, loc := #caller_location) -> (s: Strip) {
@@ -91,6 +95,7 @@ strip_row :: proc(s: ^Strip, side: int, title: string) {
 strip_begin :: proc(s: ^Strip) {
 	lab_cut(s.lab)
 	s.zero = int(s.lab.net.now)
+	s.hits.counts, s.uncounted, s.too_late = {}, {}, {}
 	fmt.sbprintf(&s.said, "zero\t%d\n", s.zero)
 	for c, i in s.lab.clients {
 		up, down := s.lab.net.conns[c.id].lines[.Up], s.lab.net.conns[c.id].lines[.Down]
@@ -116,6 +121,7 @@ strip_tick :: proc(s: ^Strip) {
 	}
 	see(s, 0, now, s.lab.sv.game)
 	for c, i in s.lab.clients do if c.made do see(s, i + 1, now, c.world)
+	count(s)
 }
 
 strip_run :: proc(s: ^Strip, ticks: int) {
@@ -168,10 +174,62 @@ strip_blast :: proc(s: ^Strip, side: int, from := 0) -> (blast: Strip_Blast, ok:
 
 strip_ms :: proc(ticks: int) -> int {return ticks * 1000 / game.TICK_RATE}
 
+// The tick's hits. What the server never counted is the game's own word (core/network/eats.odin), as in
+// the quality benchmark.
+@(private = "file")
+count :: proc(s: ^Strip) {
+	hits_tick(&s.hits, s.lab, int(s.lab.net.now))
+	for c, k in s.lab.clients do if c.made {
+		for eat in sa.slice(&c.line.stream.eats.recent) {
+			if eat.cause == .Target_Gone do s.too_late[k] += 1
+			else do s.uncounted[k] += 1
+		}
+		sa.clear(&c.line.stream.eats.recent)
+	}
+}
+
+// Every player's hits counted, and said under the strip. At the end of a scene: it lets go of the keys
+// and plays on, off the record, until all the words of the hits have had time to come. strip_close does
+// it if the scene didn't.
+strip_counts :: proc(s: ^Strip) {
+	if s.settled do return
+	s.settled = true
+	lab := s.lab
+	nettrace.packets_take(&lab.trace, &lab.net) // those of the scene, and none after
+	for c in lab.clients do c.buttons = {}
+	waiting :: proc(lab: ^Lab) -> bool {
+		for c in lab.clients do if c.made && sa.len(c.line.stream.eats.pending) > 0 do return true
+		return false
+	}
+	for tick := 0; tick < SETTLE || waiting(lab) && tick < SETTLE_MOST; tick += 1 {
+		lab_step(lab)
+		count(s)
+		free_all(context.temp_allocator)
+	}
+	for c, k in lab.clients {
+		n, lost := s.hits.counts[k], s.uncounted[k]
+		if n.hits + n.told == 0 do continue
+		who := utils.short_string_text(&c.line.hello.name)
+		dead := fmt.tprintf(" (and %d as the target died meanwhile)", s.too_late[k]) if s.too_late[k] > 0 else ""
+		verdict := Verdict.good
+		switch {
+		case strings.has_prefix(s.name, "hack_"): verdict = .plain // a cheat's hits are meant to go wrong
+		case lost + n.unseen + n.early > 0:       verdict = .bad
+		case s.too_late[k] > 0:                   verdict = .plain
+		}
+		strip_found(s, verdict, "%s's hits on the living: %d on %s's screen, %d on the server. Uncounted %d%s, unseen %d, early %d", who, n.hits, who, n.told, lost, dead, n.unseen, n.early)
+	}
+}
+@(private = "file")
+SETTLE :: 30       // ticks: for the word of a hit that is on its way
+@(private = "file")
+SETTLE_MOST :: 240 // and for the game to give up on one that isn't
+
 strip_close :: proc(s: ^Strip) {
+	strip_counts(s)
+	hits_destroy(&s.hits)
 	if NETLAB_STRIPS {
 		os.make_directory_all(STRIPS_DIR)
-		nettrace.packets_take(&s.lab.trace, &s.lab.net)
 		told := fmt.tprintf("%s/%s.strip", STRIPS_DIR, s.name)
 		run := fmt.tprintf("%s/%s%s", STRIPS_DIR, s.name, nettrace.EXTENSION)
 		events := fmt.tprintf("%s/%s.events", STRIPS_DIR, s.name)

@@ -10,6 +10,9 @@ netcode shows what it did to each scene, in pictures, next to the code that did 
 - A row is a side: John's screen, the server, and Kate's screen. Where the rows of a column differ,
   the players don't see the same game.
 - The lines at the bottom are what was measured: green is good, red is bad, white is only a fact.
+- The last of them counts a player's hits. *Uncounted*: they hit on the shooter's screen, and the server
+  never counted them. *Unseen*: the server counted them, and they never landed on the shooter's screen.
+  *Early*: the shooter was told of them before they landed there.
 
 [results.txt](results.txt) has those lines for every scene, so a change's diff also says in words
 what got better or worse.

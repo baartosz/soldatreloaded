@@ -39,6 +39,11 @@ out. There are four places for words, and each may say one kind of thing:
   gets there first", "who is thrown").
 - Measure how far off someone is drawn only while they live: every screen has a corpse of its own,
   and where it lies decides nothing.
+- The last line, on hits, comes by itself under any scene with some (`strip_counts`), for each player
+  who made them. It has the counters of the quality benchmark: **uncounted**, hits on the shooter's
+  screen that the server never counted; **unseen**, hits the server counted that never landed on the
+  shooter's screen; **early**, hits the shooter was told of before they landed there. After the scene
+  the lab plays on for a while, off the record, for the last words to come.
 - Work out every number and each good or bad from the run. Give the case where the thing never
   happened its own words, or a time comes out negative.
 
@@ -91,6 +96,8 @@ overlay with `strip_show` only when the scene is about it:
 
 - The test fails only if the scene didn't play out (`lab_expect`: the round went off, someone took
   the medkit). How well it went is for the results, so a known fault doesn't fail the test.
+- So don't assert that a counter is 0. What may be asserted is that it says what the scene saw for
+  itself, as `counted_right` does for a single shot: that holds however the netcode does.
 - Time an act by what the player acting sees, not by a tick. John used to fire the M79 at a fixed
   tick, and with less lag Kate was by then so near that the gun was swung instead.
 - Allow for things happening at once, or in another order: with no lag a capture counts in the

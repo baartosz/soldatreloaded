@@ -131,12 +131,17 @@ lab_join :: proc(lab: ^Lab, name: string) -> ^Lab_Client {
 }
 
 lab_tick :: proc(lab: ^Lab) {
+	lab_step(lab)
+	lab_see(lab)
+	free_all(context.temp_allocator)
+}
+
+// A tick that isn't kept.
+lab_step :: proc(lab: ^Lab) {
 	net.stand_in = &lab.net // of the labs this thread has open, this one's
 	nettrace.fake_net_step(&lab.net)
 	server.server_pump(lab.sv, server.TICK_SECONDS)
 	for c in lab.clients do client_tick(c)
-	lab_see(lab)
-	free_all(context.temp_allocator)
 }
 
 lab_run :: proc(lab: ^Lab, ticks: int) {
