@@ -116,3 +116,7 @@ hack_04_shot_from_the_past
 bug_06_told_before_the_hit
   bad	John's screen is told of the hit 16 ms before the bullet hits Kate there
   bad	As it is told, the bullet is still 48 units short of Kate on John's screen
+bug_07_hit_never_seen
+  bad	The server counts the hit, for 86 damage, and the shot never hits Kate on John's screen
+  bad	John's screen is told of the hit 100 ms after the bullet went past Kate there
+  bad	In the tick Kate's packets come, John's screen has Kate 8 units from where the server had Kate in that tick

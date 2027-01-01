@@ -303,6 +303,10 @@ before it: the target loses health with the bullet still on its way (`bug_06_tol
 rare, and mostly by a single tick. An M79 round never does it, as the server's word of where it ended sets
 it off on the shooter's screen in the same tick.
 
+If by the next tick the bullet is past the target on the shooter's screen, it never lands there at all: the
+shooter sees a miss, and then the target loses health (`bug_07_hit_never_seen`). The quality benchmark
+counts these as "unseen", and the ones told of too soon as "early".
+
 One's own blast is judged against where one is when the server hears of the shot, not where one was as
 it went off: a shot is run forward, but its owner isn't put back. So a boost whose shot comes late does
 less damage or none, and throws one as far as ever (`push_05_barrel_boost_late_packets`).

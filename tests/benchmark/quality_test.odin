@@ -69,7 +69,7 @@ QUALITY_GUNS := [?]struct {name: string, gun: res.Weapon} {
 @(private = "file")
 Measure :: enum {
 	Uncounted, // my hits that the server never counted
-	Unseen,    // the server counted my hit, but on my screen it never landed
+	Unseen,    // the server counted my hit, but on my screen it never landed (the scene bug_07)
 	Early,     // I was told of my hit before it landed on my screen (the scene bug_06)
 	Place,     // how far the others are from where the server had them on that tick
 	Far_Out,   // how often that is more than OUT_OF_PLACE

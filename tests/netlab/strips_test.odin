@@ -1653,3 +1653,83 @@ bug_06_told_before_the_hit :: proc(t: ^testing.T) {
 	}
 	if short > 0 do strip_found(&s, .bad, "As it is told, the bullet is still %.0f units short of Kate on John's screen", short)
 }
+
+// As bug_06, with a hit that never comes on John's screen. Kate jumps, and Kate's packets from the jump
+// on are late, so the server has Kate standing until they come, and in that tick puts Kate up in the air,
+// in the way of a bullet that goes over where Kate stood. John's screen has Kate up only a tick later, and
+// by then the bullet is past.
+@(test)
+bug_07_hit_never_seen :: proc(t: ^testing.T) {
+	lab, john, kate, ok := stage(t, {60, 190}, {.Ruger77, .AK74}) // the same from 180 to 200
+	defer lab_close(lab)
+	if !ok do return
+	s := strip_open(lab, "A hit that never lands on the shooter's screen", "Both on a ping of 150. Kate stands, then jumps. Kate's packets from the jump on come late, all at once. John fires a Ruger 77 over Kate's head, to pass Kate in that very tick.")
+	defer strip_close(&s)
+	strip_show(&s, .shots, .health)
+	rows(&s, "The screen of John (red), who fires", "The screen of Kate (blue), who jumps")
+	strip_run(&s, 30)
+	strip_begin(&s)
+	strip_view(&s, STAGE + {125, -20}, 190)
+	JUMP, LATE :: 6, 12 // when Kate jumps, and the ticks of Kate's packets that come at once
+	FLIGHT :: 6 // ticks from the shot to that tick, on John's screen
+	line := lab.net.conns[kate.id].lines[.Up]
+	stream := &lab.sv.streams[kate.line.slot]
+	meets: u32 // the server's tick they are to come in
+	bunch: u32 // the one they came in
+	there: utils.Vec2 // and where it had Kate at its end
+	fired, passed, real_at, told_at, hit_at := 0, 0, 0, 0, 0
+	apart: f32
+	was: utils.Vec2 // the bullet on John's screen, a tick before
+	flew := false
+	for tick in 1 ..= 160 {
+		if tick == JUMP do meets = lab.sv.game.world.tick + 2 + line.delay + LATE // what is said now is heard two ticks on and the line's delay
+		if fired == 0 && meets > 0 && john.world.world.tick + FLIGHT >= meets do fired = tick
+		lab.net.conns[kate.id].lines[.Up] = {delay = line.delay + u32(JUMP + LATE - tick)} if tick >= JUMP && tick < JUMP + LATE else line
+		kate.buttons = {.Jump} if tick >= JUMP && tick < JUMP + 30 else {}
+		kate.aim = client_me(kate).body.pos + {-300, -8}
+		john.aim = client_me(john).body.pos + {300, -50}
+		john.buttons = {.Fire} if fired > 0 && tick < fired + 3 else {}
+		newest := stream.newest
+		strip_tick(&s)
+		if tick == JUMP do strip_key(&s, "Kate jumps")
+		if tick == fired do strip_key(&s, "John fires")
+		if bunch == 0 && stream.newest - newest > LATE / 2 {
+			bunch = lab.sv.game.world.tick
+			there = server_of(lab, kate).body.pos
+			strip_key(&s, "%d ms of Kate's packets come to the server at once", strip_ms(int(stream.newest - newest)))
+		}
+		if bunch > 0 && john.world.world.tick == bunch do apart = utils.length(john.world.world.soldiers[kate.line.slot].body.pos - there)
+		at, flies := flying(john.world, john, .Plain)
+		if x := drawn(john, kate).x; passed == 0 && flies && flew && was.x < x && at.x >= x {
+			passed = tick
+			strip_key(&s, "The bullet goes past Kate on John's screen")
+		}
+		was, flew = at, flies
+		if hits, _ := hits_of(&s, 1); hit_at == 0 && hits > 0 {
+			hit_at = tick
+			strip_key(&s, "The bullet hits Kate on John's screen")
+		}
+		if hits, _ := hits_of(&s, 0); real_at == 0 && hits > 0 {
+			real_at = tick
+			strip_key(&s, "The server counts a hit on Kate")
+		}
+		if told_at == 0 do for ruling in sa.slice(&john.world.output.rulings) {
+			if wound, is := ruling.(game.Damage); !is || wound.target != kate.line.slot || wound.attacker != john.line.slot do continue
+			told_at = tick
+			strip_key(&s, "John's screen is told of the hit")
+			break
+		}
+		if fired > 0 && tick == fired + 40 do break
+	}
+	strip_key(&s, "A moment after")
+	lab_expect(lab, fired > 0, "John fires")
+	_, damage := hits_of(&s, 0)
+	switch {
+	case real_at == 0 && hit_at == 0: strip_found(&s, .plain, "The shot hits Kate neither on the server nor on John's screen")
+	case real_at == 0:                strip_found(&s, .bad, "The shot hits Kate on John's screen, and the server never counts it")
+	case hit_at == 0:                 strip_found(&s, .bad, "The server counts the hit, for %.0f damage, and the shot never hits Kate on John's screen", damage)
+	case:                             strip_found(&s, .good, "The shot hits Kate on the server and on John's screen")
+	}
+	if told_at > 0 && hit_at == 0 && passed > 0 do strip_found(&s, .bad, "John's screen is told of the hit %d ms after the bullet went past Kate there", strip_ms(told_at - passed))
+	if apart > 0 do strip_found(&s, .bad if apart > 5 else .good, "In the tick Kate's packets come, John's screen has Kate %.0f units from where the server had Kate in that tick", apart)
+}
