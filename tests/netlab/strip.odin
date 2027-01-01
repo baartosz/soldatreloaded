@@ -238,6 +238,8 @@ strip_counts :: proc(s: ^Strip) {
 		all.on_me += n.on_me
 		all.wounds += n.wounds
 		all.twice += n.twice
+		all.guns += n.guns
+		all.guns_twice += n.guns_twice
 	}
 	if shots := all.blasts - all.double; shots > 0 do strip_found(s, .bad if all.double > 0 else .good, "Shots that explode twice on the server: %d of %d", all.double, shots)
 	if all.others > 0 do strip_found(s, .good if all.elsewhere == 0 else .plain if strings.has_prefix(s.name, "hack_") else .bad, "Explosions of someone else's shot that aren't where the server's are: %d of %d%s", all.elsewhere, all.others, fmt.tprintf(" (%d on someone as the screen heard of the shot, %d on oneself later)", all.on_someone, all.on_me) if all.elsewhere > 0 else "")
@@ -249,6 +251,7 @@ strip_counts :: proc(s: ^Strip) {
 		if said != "" do strip_found(s, .plain, "Moved by the server's word on %s's screen: %s", utils.short_string_text(&c.line.hello.name), said)
 	}
 	if all.wounds > 0 do strip_found(s, .bad if all.twice > 0 else .good, "Wounds taken off twice on a screen: %d of %d", all.twice, all.wounds)
+	if all.guns > 0 do strip_found(s, .bad if all.guns_twice > 0 else .good, "Guns let go of that are on a screen twice: %d of %d", all.guns_twice, all.guns)
 }
 @(private = "file", rodata)
 CORRECTED_SAID := [Corrected]string {

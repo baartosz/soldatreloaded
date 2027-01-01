@@ -72,9 +72,10 @@ Measure :: enum {
 	Early,     // I was told of my hit before it landed on my screen (the scene bug_06)
 	Elsewhere, // others' explosions that aren't on my screen where they are on the server
 	On_Someone, // and those of them on a body, as I heard of the shot (the scene bug_01)
-	On_Me,     // and those on myself, of a shot that was flying on my screen
+	On_Me,     // and those on myself, of a shot that was flying on my screen (the scene bug_09)
 	Double,    // shots that explode twice on the server (the scene bug_03)
 	Twice,     // wounds that are taken off twice on my screen (the scene bug_08)
+	Guns_Twice, // guns let go of that are on my screen twice for a while (the scene bug_10)
 	Place,     // how far the others are from where the server had them on that tick
 	Far_Out,   // how often that is more than OUT_OF_PLACE
 	Apart,     // how far the others are from where they see themselves right now
@@ -184,7 +185,7 @@ quality_ctf :: proc(t: ^testing.T) {
 		delete(fired[k][j])
 		delete(told[k][j])
 	}
-	hits: netlab.Hits // for Back, Flying, and from Unseen to Twice
+	hits: netlab.Hits // for Back, Flying, and from Unseen to Guns_Twice
 	defer netlab.hits_destroy(&hits)
 	outage: Outage
 	strays: [6][dynamic]Stray // hits with anything but the tested gun, mostly fists. Left out of Uncounted
@@ -309,6 +310,7 @@ quality_ctf :: proc(t: ^testing.T) {
 		}
 		add(&sums[.Double], f64(count.double), f64(count.blasts - count.double))
 		add(&sums[.Twice], f64(count.twice), f64(count.wounds))
+		add(&sums[.Guns_Twice], f64(count.guns_twice), f64(count.guns))
 	}
 	sums[.Back].over, sums[.Flying].over = sums[.Uncounted].over, sums[.Uncounted].over
 	for c in lab.clients {

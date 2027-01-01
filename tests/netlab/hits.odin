@@ -40,9 +40,11 @@ Hit_Count :: struct {
 	others:    int, // explosions of the others' shots on my screen
 	elsewhere: int, // those that went off elsewhere on the server, or later, or never
 	on_someone: int, // and of those, the ones on a body, as my screen heard of the shot and ran it up to now (the scene bug_01)
-	on_me:      int, // the ones on myself, of a shot that was flying on my screen: I am ahead there of where the server has me
+	on_me:      int, // the ones on myself, of a shot that was flying on my screen: I am ahead there of where the server has me (the scene bug_09)
 	wounds:    int, // wounds I was told of, anyone's, those of a tick to one target as one
 	twice:     int, // those after which my screen had less health than the server ever did (the scene bug_08)
+	guns:       int, // guns let go of that came up on my screen
+	guns_twice: int, // those that were there twice for a while (the scene bug_10)
 
 	corrected: [Corrected]struct { // what the server's word moved on my screen (corrections.odin)
 		times: int, // by MOVED_LEAST or more
@@ -55,6 +57,17 @@ Hit_Count :: struct {
 Past :: struct {
 	tick:     u32,
 	soldiers: [6]struct {alive: bool, life: u8, health: f32, shots: u32},
+	guns:     [game.MAX_THINGS]Gun,
+}
+
+// A gun lying about, in its slot of the things.
+@(private = "file")
+Gun :: struct {
+	there:   bool,
+	weapon:  res.Weapon,
+	ammo:    i32,
+	timeout: i32,
+	pos:     utils.Vec2,
 }
 
 @(private = "file")
@@ -85,6 +98,8 @@ Hits :: struct {
 	landed, wounds: [6][6][dynamic]int,
 	began: Maybe(int), // the first tick counted
 	past:  [256]Past, // by tick
+	guns:  [6][game.MAX_THINGS]Gun, // on each screen, a tick before
+	extra: [6][game.MAX_THINGS]bool, // the second ones of those
 	mine:  [6][dynamic]Landed, // by the shooter
 	real:  [dynamic]Blast, // the server's explosions
 	shown: [dynamic]Blast, // and the others' on a screen, until they are held against those
@@ -110,6 +125,7 @@ hits_tick :: proc(h: ^Hits, lab: ^Lab, now: int, gun: Maybe(res.Weapon) = nil) {
 		count := &h.counts[k]
 		blown := blasts_seen(h, lab, k, now, gun)
 		wounds_seen(h, lab, k, gun)
+		guns_seen(h, lab, k)
 		for moved in sa.slice(&c.corrections) {
 			count.corrected[moved.what].by += moved.by
 			if moved.by >= MOVED_LEAST do count.corrected[moved.what].times += 1
@@ -176,7 +192,7 @@ hits_uncounted :: proc(h: ^Hits, k: int, eat: net.Eat) {
 server_seen :: proc(h: ^Hits, lab: ^Lab, now: int, gun: Maybe(res.Weapon)) {
 	g := lab.sv.game
 	then := &h.past[g.world.tick % len(h.past)]
-	then^ = {tick = g.world.tick}
+	then^ = {tick = g.world.tick, guns = guns_of(g)}
 	for c, k in lab.clients do if c.made {
 		s := &g.world.soldiers[c.line.slot]
 		then.soldiers[k] = {s.active && !s.vitals.dead, s.vitals.life, s.vitals.health, s.arsenal.shot_count}
@@ -282,6 +298,30 @@ wounds_seen :: proc(h: ^Hits, lab: ^Lab, k: int, gun: Maybe(res.Weapon)) {
 		h.counts[k].wounds += 1
 		if shown.health < real - 1 do h.counts[k].twice += 1
 	}
+}
+
+@(private = "file")
+guns_of :: proc(g: ^game.Game) -> (guns: [game.MAX_THINGS]Gun) {
+	for t, i in g.world.things do if t.kind == .Weapon do guns[i] = {true, t.weapon, t.ammo, t.timeout, t.points[0]}
+	return
+}
+
+// The guns that come up on client k's screen. One is there twice if another just like it lies beside it, let
+// go of at the same time, and the server has none in its slot.
+@(private = "file")
+guns_seen :: proc(h: ^Hits, lab: ^Lab, k: int) {
+	g := lab.clients[k].world
+	now, was, then := guns_of(g), &h.guns[k], &h.past[g.world.tick % len(h.past)]
+	for a, i in now {
+		extra := false
+		if real := then.guns[i]; a.there && then.tick == g.world.tick && !(real.there && real.weapon == a.weapon && real.ammo == a.ammo) {
+			for b, j in now do extra ||= j != i && b.there && b.weapon == a.weapon && b.ammo == a.ammo && abs(b.timeout - a.timeout) <= 2 && utils.length(b.pos - a.pos) < 10
+		}
+		if extra && !h.extra[k][i] do h.counts[k].guns_twice += 1
+		if a.there && !extra && (!was[i].there || h.extra[k][i] || a.timeout > was[i].timeout) do h.counts[k].guns += 1
+		h.extra[k][i] = extra
+	}
+	was^ = now
 }
 
 // The number of the shot that made this hit on the shooter's own screen, 0 if it can't be told: of the

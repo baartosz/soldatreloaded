@@ -62,6 +62,7 @@ MEASURES = [
         ("On_Me", "  of them, on me while the server's flies past me", "%", 100, 2),
         ("Double", "shots that explode twice on the server", "%", 100, 2),
         ("Twice", "wounds taken off twice on my screen", "%", 100, 2),
+        ("Guns_Twice", "guns let go of that are on my screen twice", "%", 100, 2),
     ]),
     ("ARE THE OTHERS WHERE I SEE THEM?", [
         ("Place", "off from where the server had them that tick", "units", 1, 3),
