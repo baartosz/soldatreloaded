@@ -51,6 +51,7 @@ Overlay :: enum {
 	blasts,  // how far an explosion reaches
 	health,  // everyone's, and the hits
 	polygons, // the map's, their edges
+	speed,   // the flights tick by tick, coloured by how fast
 }
 
 // As it is in the file. apps/netview has the same.

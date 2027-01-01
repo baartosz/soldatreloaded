@@ -65,14 +65,15 @@ depth_at :: proc(polymap: ^res.Poly_Map, p: utils.Vec2) -> f32 {
 // Grenades that go in between two polygons and stay
 
 // John throws a grenade toward `toward` from where John stands, and it is followed until it goes off.
+// The throw gets a frame of its own unless it is out of the view, as it is close up.
 @(private = "file")
-grenade :: proc(t: ^testing.T, map_name: string, at, toward: utils.Vec2, title, about: string, middle: utils.Vec2, width: f32, loc := #caller_location) {
+grenade :: proc(t: ^testing.T, map_name: string, at, toward: utils.Vec2, title, about: string, middle: utils.Vec2, width: f32, throw_seen := true, loc := #caller_location) {
 	IN :: 2            // units: deeper than a grenade goes as it bounces or lies
 	FRAMES :: [?]int{30, 90} // ticks after it is first in the ground
 	lab, john, s, ok := alone(t, map_name, at, title, about, middle, width, loc)
 	defer done(lab, &s)
 	if !ok do return
-	strip_show(&s, .shots)
+	strip_show(&s, .speed)
 	polymap := &lab.sv.game.polymap
 
 	thrown, entered, flew, inside, crossed, last := 0, 0, 0, 0, 0, -1
@@ -89,7 +90,7 @@ grenade :: proc(t: ^testing.T, map_name: string, at, toward: utils.Vec2, title, 
 		}
 		if thrown == 0 {
 			thrown = tick
-			strip_key(&s, "John throws a grenade")
+			if throw_seen do strip_key(&s, "John throws a grenade")
 		}
 		flew += 1
 		depth := depth_at(polymap, frag.pos)
@@ -123,7 +124,7 @@ client_game :: proc(c: ^Lab_Client) -> ^game.Game {return c.world}
 
 @(test)
 polygons_01_grenade_in_the_floor :: proc(t: ^testing.T) {
-	grenade(t, "Arena", {259, -159}, {-150, 0}, "A grenade that lands on the floor", "John throws a grenade to the left on Arena, and it comes down on ground made of polygons side by side.", {190, -150}, 200)
+	grenade(t, "Arena", {259, -159}, {-150, 0}, "A grenade that lands on the floor", "John throws a grenade to the left on Arena, and it comes down on ground made of polygons side by side.", {142, -142}, 80, throw_seen = false)
 }
 
 @(test)

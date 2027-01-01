@@ -69,6 +69,7 @@ overlay with `strip_show` only when the scene is about it:
 | `.numbers` | the shots' numbers |
 | `.blasts` | how far an explosion reaches, when that decides something |
 | `.health` | health and hits, when damage is the point |
+| `.speed` | flights tick by tick, a dot each, coloured by speed, when how a thing moves is the point. In place of `.shots`, whose colour says whose it is |
 | `.polygons` | the edges of the map's polygons, when what they do is the point |
 
 ### Few frames, picked by what happens

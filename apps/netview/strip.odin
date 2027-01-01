@@ -43,6 +43,7 @@ Overlay :: enum {
 	blasts,  // how far an explosion reaches
 	health,  // everyone's, and the hits
 	polygons, // the map's, their edges
+	speed,   // the flights tick by tick, coloured by how fast
 }
 
 // As the test writes them, in the order they happened.
@@ -66,6 +67,7 @@ LEGEND := [Overlay]string {
 	.blasts  = "orange ring: how far an explosion since the frame before reaches",
 	.health  = "number: health    X: a hit since the frame before",
 	.polygons = "thin line: the edges of the map's solid polygons",
+	.speed   = "dotted line: a shot's flight, a dot a tick, coloured by its speed in units a tick:",
 }
 
 Strip_Row :: struct {side: int, title: string}
@@ -298,6 +300,14 @@ strip_draw :: proc(app: ^App, s: ^Strip) -> rl.Image {
 	legend := make([dynamic]string, context.temp_allocator)
 	for overlay in s.shows do append(&legend, LEGEND[overlay])
 	text(app, strings.join(legend[:], "    ", context.temp_allocator), {MARGIN, y + 6 * SCALE}, 14 * SCALE, DIM)
+	if .speed in s.shows { // the legend's last, its scale after it
+		BAR :: 120 * SCALE
+		x := MARGIN + text_width(app, strings.join(legend[:], "    ", context.temp_allocator), 14 * SCALE) + 10 * SCALE
+		text(app, "0", {x, y + 6 * SCALE}, 14 * SCALE, DIM)
+		x += 14 * SCALE
+		for i in 0 ..< BAR do rl.DrawRectangleRec({x + f32(i), y + 9 * SCALE, 1, 9 * SCALE}, speed_color(f32(i) / BAR * SPEED_MOST))
+		text(app, fmt.tprintf("%.0f or more", SPEED_MOST), {x + BAR + 6 * SCALE, y + 6 * SCALE}, 14 * SCALE, DIM)
+	}
 	rl.EndTextureMode()
 
 	image := rl.LoadImageFromTexture(target.texture)
@@ -406,6 +416,21 @@ strip_cell :: proc(app: ^App, s: ^Strip, places: ^Places, side, index, before, c
 		if .numbers in s.shows do shaded(app, fmt.tprintf("#%d again" if f.again else "#%d", f.number), head + {-8 * SCALE, 6 * SCALE + f32(f.number % 3) * 14 * SCALE}, 15 * SCALE, BAD if f.again else color)
 	}
 
+	// the same flights, tick by tick: a dark line under them all first, to stand out on any map
+	if .speed in s.shows do for &f in w.shots[side] {
+		if f.first > index do break
+		if f.ended && f.last <= before do continue
+		upto := len(f.points) if f.at_once else min(index - f.first + 2, len(f.points))
+		for under in ([2]bool{true, false}) do for i in 1 ..< upto {
+			a, b := to_pane(w, pane, f.points[i - 1]), to_pane(w, pane, f.points[i])
+			color := rl.Color{0, 0, 0, 150} if under else speed_color(utils.length(f.points[i] - f.points[i - 1]))
+			rl.DrawLineEx(a, b, (2.4 if under else 1) * SCALE, color)
+			rl.DrawCircleV(b, (2.6 if under else 1.8) * SCALE, color)
+		}
+		head := to_pane(w, pane, f.points[upto - 1])
+		rl.DrawRing(head, 4 * SCALE, 5.5 * SCALE, 0, 360, 24, rl.WHITE)
+	}
+
 	hits, damage := 0, f32(0)
 	if .health in s.shows do for b in t.blows {
 		i := int(b.tick) - 1
@@ -441,6 +466,15 @@ strip_cell :: proc(app: ^App, s: ^Strip, places: ^Places, side, index, before, c
 		shaded(app, label, {pane.x + pane.width - text_width(app, label, 16 * SCALE) - 8 * SCALE, pane.y + 5 * SCALE}, 16 * SCALE, rl.WHITE)
 	}
 	rl.EndScissorMode()
+}
+
+// How a flight's speed is shown, in units a tick: blue at rest, by green and yellow to red.
+@(private = "file")
+SPEED_MOST :: f32(6)
+
+@(private = "file")
+speed_color :: proc(speed: f32) -> rl.Color {
+	return rl.ColorFromHSV(220 * (1 - clamp(speed / SPEED_MOST, 0, 1)), 0.85, 1)
 }
 
 // The picture at `old` over the new, one strip's before and after.
