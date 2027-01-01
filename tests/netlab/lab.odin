@@ -39,6 +39,7 @@ Lab_Client :: struct {
 	buttons: game.Buttons, // held until changed
 	aim:     utils.Vec2,
 	loadout: game.Loadout,
+	interp:  int, // the player's cl_interp: frames kept in hand
 	claims:  Maybe(utils.Vec2), // a cheat's: where it tells the server it stands, wherever it does
 	rulings: [dynamic]game.Ruling, // the server's, as they came out here
 	demo:    demo.Recorder, // the round as this client's own game would have recorded it (demos.odin)
@@ -217,7 +218,7 @@ client_tick :: proc(c: ^Lab_Client) {
 		c.world.world.soldiers[n.slot].player.look = n.hello.look // as the game's client has its own
 		client_me(c).loadout = c.loadout
 		if c.aside == nil do demo_follow(c)
-		online.line_begin_tick(n, c.world, 0)
+		online.line_begin_tick(n, c.world, c.interp)
 		view := c.world.world.tick
 		commands := commands_of_others(n, c.world)
 		if c.brain != nil {

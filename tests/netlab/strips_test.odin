@@ -1681,11 +1681,12 @@ bug_07_hit_never_seen :: proc(t: ^testing.T) {
 	lab, john, kate, ok := stage(t, {60, 190}, {.Ruger77, .AK74}) // the same from 180 to 200
 	defer lab_close(lab)
 	if !ok do return
-	s := strip_open(lab, "A hit that never lands on the shooter's screen", "Both on a ping of 150. Kate stands, then jumps. Kate's packets from the jump on come late, all at once. John fires a Ruger 77 over Kate's head, to pass Kate in that very tick.")
+	s := strip_open(lab, "A hit that never lands on the shooter's screen", "Both on a ping of 150, with a frame kept in hand (cl_interp 1). Kate stands, then jumps. Kate's packets from the jump on come late, all at once. John fires a Ruger 77 over Kate's head, to pass Kate in that very tick.")
 	defer strip_close(&s)
 	strip_show(&s, .shots, .health)
 	rows(&s, "The screen of John (red), who fires", "The screen of Kate (blue), who jumps")
-	strip_run(&s, 30)
+	john.interp, kate.interp = 1, 1 // without it the same hit may be taken off twice as well, which is bug_08's
+	strip_run(&s, 150) // the view takes that up within two windows of a second
 	strip_begin(&s)
 	strip_view(&s, STAGE + {125, -20}, 190)
 	JUMP, LATE :: 6, 12 // when Kate jumps, and the ticks of Kate's packets that come at once
@@ -1751,4 +1752,66 @@ bug_07_hit_never_seen :: proc(t: ^testing.T) {
 	if told_at > 0 && hit_at == 0 && passed > 0 do strip_found(&s, .bad, "John's screen is told of the hit %d ms after the bullet went past Kate there", strip_ms(told_at - passed))
 	if apart > 0 do strip_found(&s, .bad if apart > 5 else .good, "In the tick Kate's packets come, John's screen has Kate %.0f units from where the server had Kate in that tick", apart)
 	counted_right(&s, told_at, hit_at)
+}
+
+// A hit is taken off twice on a player's screen: the server's word of Kate has the health after the hit,
+// and the Damage of that hit, which comes in the same packet, is then taken off that. The next word puts it
+// right. On a steady line every hit does it; where packets come unevenly there is now and then one in
+// hand, and then the Damage is played a tick before the word that has it in.
+@(test)
+bug_08_damage_twice :: proc(t: ^testing.T) {
+	lab := lab_open(t, PING_33, map_name = MAP)
+	defer lab_close(lab)
+	john, kate, ok := lab_duel(lab, {STAGE + {60, 0}, STAGE + {190, 0}}, {.Ruger77, .AK74})
+	lab_expect(lab, ok, "both in")
+	if !ok do return
+	s := strip_open(lab, "A hit taken off twice", "Both on a ping of 33. John fires a Ruger 77 at Kate, who stands still.")
+	defer strip_close(&s)
+	strip_show(&s, .shots, .health)
+	rows(&s, "The screen of John (red), who fires", "The screen of Kate (blue), who is hit")
+	strip_run(&s, 30)
+	strip_begin(&s)
+	strip_view(&s, STAGE + {125, -20}, 190)
+	FIRE :: 6
+	real_at, over := 0, 0
+	sides := [?]struct {who: string, on: ^Lab_Client, wrong, told_at: int, lowest: f32, right: bool} {
+		{who = "John", on = john, lowest = game.DEFAULT_HEALTH},
+		{who = "Kate", on = kate, lowest = game.DEFAULT_HEALTH},
+	}
+	left := f32(game.DEFAULT_HEALTH) // the least the server has had Kate at
+	for tick in 1 ..= 120 {
+		kate.aim = client_me(kate).body.pos + {-300, -8}
+		john.aim = drawn(john, kate) + {0, -6} // over the ground, which it would bounce off
+		john.buttons = {.Fire} if tick >= FIRE && tick < FIRE + 3 else {}
+		strip_tick(&s)
+		left = min(left, server_of(lab, kate).vitals.health)
+		if tick == FIRE do strip_key(&s, "John fires")
+		if hits, _ := hits_of(&s, 0); real_at == 0 && hits > 0 {
+			real_at = tick
+			strip_key(&s, "The server counts a hit on Kate")
+		}
+		for &side, i in sides {
+			health := side.on.world.world.soldiers[kate.line.slot].vitals.health
+			side.lowest = min(side.lowest, health)
+			if side.told_at == 0 && health < game.DEFAULT_HEALTH {
+				side.told_at = tick
+				strip_key(&s, "%s's screen is told of the hit", side.who)
+			}
+			if health < left - 1 {
+				side.wrong += 1
+				strip_cell(&s, i + 1, .bad, "Kate has %.0f health here, and %.0f on the server", health, left)
+			} else if side.wrong > 0 && !side.right {
+				side.right = true
+				strip_key(&s, "%s's screen has Kate's health as the server does", side.who)
+			}
+		}
+		if over == 0 && sides[0].told_at > 0 && sides[1].told_at > 0 do over = tick + 20
+		if over > 0 && tick == over do break
+	}
+	strip_key(&s, "A moment after")
+	lab_expect(lab, real_at > 0, "the server counts the hit")
+	for side in sides {
+		if side.wrong > 0 do strip_found(&s, .bad, "%s's screen has Kate's health as low as %.0f, for %d ms; the server never has it under %.0f", side.who, side.lowest, strip_ms(side.wrong), left)
+		else do strip_found(&s, .good, "%s's screen never has Kate's health under the server's %.0f", side.who, left)
+	}
 }

@@ -132,6 +132,10 @@ bug_06_told_before_the_hit
   bad	John's hits on the living: 1 on John's screen, 1 on the server. Uncounted 0, unseen 0, early 1
 bug_07_hit_never_seen
   bad	The server counts the hit, for 86 damage, and the shot never hits Kate on John's screen
-  bad	John's screen is told of the hit 100 ms after the bullet went past Kate there
+  bad	John's screen is told of the hit 83 ms after the bullet went past Kate there
   bad	In the tick Kate's packets come, John's screen has Kate 8 units from where the server had Kate in that tick
   bad	John's hits on the living: 0 on John's screen, 1 on the server. Uncounted 0, unseen 1, early 0
+bug_08_damage_twice
+  bad	John's screen has Kate's health as low as -12, for 16 ms; the server never has it under 69
+  bad	Kate's screen has Kate's health as low as -12, for 16 ms; the server never has it under 69
+  good	John's hits on the living: 1 on John's screen, 1 on the server. Uncounted 0, unseen 0, early 0

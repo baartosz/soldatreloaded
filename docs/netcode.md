@@ -307,6 +307,13 @@ If by the next tick the bullet is past the target on the shooter's screen, it ne
 shooter sees a miss, and then the target loses health (`bug_07_hit_never_seen`). The quality benchmark
 counts these as "unseen", and the ones told of too soon as "early".
 
+A hit is often taken off twice for a tick, so that someone with 69 health left shows -12
+(`bug_08_damage_twice`). The Damage of a tick comes in the packet whose word of the soldier has it in
+already. With a frame in hand the Damage is played first, and the word a tick later says the same. With
+none both are played in one tick, the word first, and the Damage is taken off that; the next word puts it
+right. On a line with no jitter there is never a frame in hand, and every hit does it; `cl_interp 1`
+keeps one.
+
 One's own blast is judged against where one is when the server hears of the shot, not where one was as
 it went off: a shot is run forward, but its owner isn't put back. So a boost whose shot comes late does
 less damage or none, and throws one as far as ever (`push_05_barrel_boost_late_packets`).
