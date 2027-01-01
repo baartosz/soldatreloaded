@@ -295,7 +295,9 @@ with the bullet itself the same in both. In the netlab, over four guns at 4 tick
 hits were eaten with no jitter, 0.46% with 1 tick, 0.54% with 3, 0.78% with 6, and 0.61% with 3 on the
 target's line alone. The strip `bug_04_hit_not_counted` is one such shot. An M79 round
 does the same (`bug_05_explosion_elsewhere`): it goes off on the target on the shooter's screen, and
-flies on to go off elsewhere on the server.
+flies on to go off elsewhere on the server. The two go wrong in different places of `bullet_collision.odin`:
+the bullet came to the server after that tick and is checked against the soldiers' history, the round
+is still flying there and is checked against the soldiers as they are. A fix of one leaves the other.
 
 It happens the other way round too: the server has the hit in that tick, and the shooter's screen a tick
 later or never. If the bullet flew for longer than a round trip, the server's word of the hit is then there

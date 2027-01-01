@@ -1,22 +1,22 @@
 bug_01_invisible_grenade
   good	John's screen: the grenade explodes 0 units from where it does on the server, 83 ms later
-  bad	Kate's screen: the grenade explodes 158 units from where it does on the server, 600 ms earlier
-  plain	The server's explosion does 167 damage to Kate, and kills
+  bad	Kate's screen: the grenade explodes 169 units from where it does on the server, 2766 ms earlier
+  plain	The server's explosion does 52 damage to Kate
   good	John's hits on the living: 1 on John's screen, 1 on the server. Uncounted 0, unseen 0, early 0
 bug_03_double_blast
   bad	The server: 2 explosions of the one round
   bad	John's screen: 2 explosions of the one round
   good	Kate's screen: 1 explosion of the one round
-  plain	Damage by the blast on the server: 89 and 108
+  plain	Damage by the blast on the server: 90 and 138
   plain	John's hits on the living: 3 on John's screen, 2 on the server. Uncounted 0 (and 1 as the target died meanwhile), unseen 0, early 0
 bug_04_hit_not_counted
   bad	0 of John's 1 hits count, for 0 damage
-  bad	In the tick of the hit, John's screen has Kate 12 units from where the server had Kate in that tick
+  plain	In the tick of the hit, John's screen has Kate 19 units from where the server had Kate in that tick
   bad	John's hits on the living: 1 on John's screen, 0 on the server. Uncounted 1, unseen 0, early 0
 bug_05_explosion_elsewhere
-  bad	John's screen: the round explodes 67 units from where it does on the server, 66 ms earlier
-  good	Kate's screen: the round explodes 0 units from where it does on the server, 66 ms later
-  bad	It does 14542 damage to Kate on John's screen, and 0 on the server
+  bad	John's screen: the round explodes 155 units from where it does on the server, 300 ms earlier
+  good	Kate's screen: the round explodes 0 units from where it does on the server, 83 ms later
+  bad	It does 14554 damage to Kate on John's screen, and 0 on the server
   bad	John's hits on the living: 2 on John's screen, 0 on the server. Uncounted 2, unseen 0, early 0
 loss_01_turn_while_out
   bad	Kate's screen has John up to 54 units from where John is
@@ -125,12 +125,12 @@ hack_04_shot_from_the_past
   plain	John's hits on the living: 0 on John's screen, 1 on the server. Uncounted 0, unseen 1, early 0
 bug_06_told_before_the_hit
   bad	John's screen is told of the hit 16 ms before the bullet hits Kate there
-  bad	As it is told, the bullet is still 48 units short of Kate on John's screen
+  bad	As it is told, the bullet is still 46 units short of Kate on John's screen
   bad	John's hits on the living: 1 on John's screen, 1 on the server. Uncounted 0, unseen 0, early 1
 bug_07_hit_never_seen
   bad	The server counts the hit, for 86 damage, and the shot never hits Kate on John's screen
   bad	John's screen is told of the hit 83 ms after the bullet went past Kate there
-  bad	In the tick Kate's packets come, John's screen has Kate 8 units from where the server had Kate in that tick
+  plain	In the tick Kate's packets come, John's screen has Kate 8 units from where the server had Kate in that tick
   bad	John's hits on the living: 0 on John's screen, 1 on the server. Uncounted 0, unseen 1, early 0
 bug_08_damage_twice
   bad	John's screen has Kate's health as low as -12, for 16 ms; the server never has it under 69
