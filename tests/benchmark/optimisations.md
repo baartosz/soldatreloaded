@@ -42,6 +42,18 @@ Across those rows:
   is acknowledged, at 33 B each. 8 B of that is its number and tick.
 - **7.2%** is the receiver's own soldier's owned half, sent back to it.
 
+## What a smaller snapshot is good for
+
+- **Not the ping.** 10% is 52 B, 0.02 ms on a 20 Mbit/s line, where an ocean and back is 80-150 ms.
+  Nor the loss: a packet is mostly lost whole, whatever its size.
+- **Full servers, perhaps.** A snapshot that doesn't fit in `MTU` holds back the farthest soldiers
+  and things, so a smaller one is fresher word of them. **To measure first**: the benchmark with 16
+  and 32 players, counting how often they are held back. If that is rare, voice is the one worth
+  doing.
+- **A high ping makes them bigger**: words are repeated for a whole round trip, about 9 times or more
+  at 150 ms, and the base is older, so more fields differ from it.
+- **The bill**: 10% is 25 kbit/s a player, 11 MB an hour.
+
 ## What to change
 
 In the order to try them. The savings overlap, so they don't add up; all the snapshot ones
@@ -54,9 +66,11 @@ together are perhaps 25-35% (a guess).
 3. **Compressed voice** (`msg_voice`, `core/network/message.odin`). With headers, about 3.5x less with
    ADPCM (little code), 6-7x with Opus (a dependency). Estimates. The largest saving whenever
    someone talks.
-4. **Words resent less often** (`wire_write`, `core/network/wire.odin`): on two ticks running, then
-   about once a round trip until acknowledged. 10% or more (estimate). A word lost twice comes
-   later, so check it in the netlab on lossy lines.
+4. **Smaller words, still resent every tick** (`net_stamped`, `core/network/wire.odin`): the number
+   and the tick as short offsets, 8 B of the 33 now. Resending them less often, twice and then once
+   a round trip, would save more, 10% or more of a snapshot (estimate), but it is better not done:
+   the repeats bring a lost shot a tick later, and without them one lost twice comes a round trip
+   later, 150 ms over an ocean.
 5. **The receiver's own owned half only when it is used** (`msg_snapshot_body`,
    `core/network/stream.odin`). Up to 7%. The client takes it when placed and while paused, and the
    weapon in hand from it while dead (`stream_client.odin`): those must still be sent. The delta's
