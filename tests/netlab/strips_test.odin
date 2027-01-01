@@ -170,39 +170,6 @@ bug_01_invisible_grenade :: proc(t: ^testing.T) {
 	if _, damage := hits_of(&s, 0); damage > 0 do strip_found(&s, .plain, "The server's explosion does %.0f damage to Kate%s", damage, ", and kills" if server_of(lab, kate).vitals.dead else "")
 }
 
-@(test)
-bug_02_early_m79 :: proc(t: ^testing.T) {
-	lab, john, kate, ok := stage(t, {70, 10}, {.M79, .AK74})
-	defer lab_close(lab)
-	if !ok do return
-	s := strip_open(lab, "An M79 round fired as someone runs past", "Both on a ping of 150. John fires an M79 to the right just as Kate runs past John.")
-	defer strip_close(&s)
-	strip_show(&s, .shots)
-	rows(&s, "The screen of John (red), who fires", "The screen of Kate (blue), who runs past")
-	BEHIND :: 22 // units Kate still has to go, as John sees it, when John fires: nearer, and the gun is swung instead
-	fire := max(int)
-	for tick in 0 ..< 400 {
-		behind := client_me(john).body.pos.x - drawn(john, kate).x
-		if s.zero == 0 && behind < BEHIND + 18 do strip_begin(&s)
-		if fire == max(int) && behind < BEHIND do fire = tick
-		john.aim = client_me(john).body.pos + {150, -20}
-		john.buttons = {.Fire} if tick >= fire && tick < fire + 3 else {}
-		kate.aim = client_me(kate).body.pos + {300, -10}
-		kate.buttons = {.Right}
-		strip_tick(&s)
-		if tick == fire do strip_key(&s, "John fires")
-		if went_off(&s, 2) do strip_key(&s, "It explodes on Kate's screen")
-		if fire < tick && tick == fire + 20 do strip_key(&s, "%d ms after the shot", strip_ms(20))
-		if went_off(&s, 0) do strip_key(&s, "It explodes on the server")
-		if went_off(&s, 1) do strip_key(&s, "It explodes on John's screen")
-		if len(s.blasts) == 3 do break
-	}
-	_, went := strip_blast(&s, 0)
-	lab_expect(lab, went, "the round goes off")
-	blasts_found(&s, 1, "John's screen", "round", .M79)
-	blasts_found(&s, 2, "Kate's screen", "round", .M79)
-}
-
 // The round meets the ground and Kate in one tick.
 @(test)
 bug_03_double_blast :: proc(t: ^testing.T) {

@@ -3,9 +3,6 @@ bug_01_invisible_grenade
   bad	Kate's screen: the grenade explodes 158 units from where it does on the server, 600 ms earlier
   plain	The server's explosion does 167 damage to Kate, and kills
   good	John's hits on the living: 1 on John's screen, 1 on the server. Uncounted 0, unseen 0, early 0
-bug_02_early_m79
-  good	John's screen: the round explodes 0 units from where it does on the server, 66 ms later
-  bad	Kate's screen: the round explodes 327 units from where it does on the server, 583 ms earlier
 bug_03_double_blast
   bad	The server: 2 explosions of the one round
   bad	John's screen: 2 explosions of the one round

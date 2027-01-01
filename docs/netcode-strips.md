@@ -113,7 +113,7 @@ overlay with `strip_show` only when the scene is about it:
 
 A scene's name starts with what it is of and its number among those, so its picture sorts by them:
 
-- `bug_01_` on: a known fault
+- `bug_01_` on: a known fault, one to a scene. A number isn't used again: `bug_02_` was `bug_01_` with an M79
 - `loss_01_` on: a line that goes out
 - `push_01_` on: what a blast throws or sets off
 - `race_01_` on: two after one thing
