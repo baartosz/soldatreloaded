@@ -139,3 +139,29 @@ bug_08_damage_twice
   bad	John's screen has Kate's health as low as -12, for 16 ms; the server never has it under 69
   bad	Kate's screen has Kate's health as low as -12, for 16 ms; the server never has it under 69
   good	John's hits on the living: 1 on John's screen, 1 on the server. Uncounted 0, unseen 0, early 0
+polygons_01_grenade_in_the_floor
+  bad	The grenade is inside the ground for 2583 ms of the 2966 ms it flies, at most 13 units deep
+  bad	It goes from one polygon into another 23 times
+polygons_02_grenade_up_a_joint
+  bad	The grenade is inside the ground for 2850 ms of the 2966 ms it flies, at most 37 units deep
+  bad	It goes from one polygon into another 81 times
+polygons_03_player_held_on_a_joint
+  bad	333 ms of left take John 1 units
+  bad	333 ms of right take John 2 units
+  bad	333 ms of jets take John 2 units
+  good	333 ms of jump take John 33 units
+polygons_04_player_held_on_level_ground
+  bad	333 ms of left take John 2 units
+  bad	333 ms of right take John 1 units
+  good	333 ms of jets take John 26 units
+  good	333 ms of jump take John 27 units
+polygons_05_player_hangs_on_a_wall
+  bad	In a second of no keys John moves 5 units, in the air all of it
+  bad	In a second of jump John moves 5 units, in the air all of it
+  good	In a second of right John moves 79 units
+polygons_06_thrown_back_by_a_wall
+  bad	With only Right pressed, John is thrown up and back at 4.1 units a tick, 3.9 more than the tick before
+  bad	It takes John 78 units away within 500 ms
+polygons_07_thrown_up_by_a_corner
+  bad	With only Left pressed, John is thrown up at 3.7 units a tick, 3.6 more than the tick before
+  bad	It takes John 77 units away within 500 ms

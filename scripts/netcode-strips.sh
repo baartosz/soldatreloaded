@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The netcode's scenes on a ping of 150 (tests/netlab/strips_test.odin), each drawn as one
-# picture of its key frames: docs/netcode-strips/<scene>.png, to be committed.
+# The netcode's scenes on a ping of 150 (tests/netlab/strips_test.odin), and the maps' polygons'
+# (tests/netlab/polygons_test.odin), each drawn as one picture of its key frames:
+# docs/netcode-strips/<scene>.png, to be committed.
 #
 #   scripts/netcode-strips.sh                  run them all and draw them
 #   scripts/netcode-strips.sh race_02_gun ...     those alone
@@ -23,14 +24,14 @@ for arg in "$@"; do
 	case "$arg" in
 	--keep) keep=1 ;;
 	--commit) ;; # what it asked for is now always done
-	-*) sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 1 ;;
+	-*) sed -n '2,14s/^# \{0,1\}//p' "$0"; exit 1 ;;
 	*) scenes+=("$arg") ;;
 	esac
 done
 all=
 if [ ${#scenes[@]} = 0 ]; then
 	all=1
-	mapfile -t scenes < <(sed -n '/^@(test)/{n;s/^\([a-z0-9_]*\) ::.*/\1/p}' tests/netlab/strips_test.odin)
+	mapfile -t scenes < <(sed -n '/^@(test)/{n;s/^\([a-z0-9_]*\) ::.*/\1/p}' tests/netlab/strips_test.odin tests/netlab/polygons_test.odin)
 fi
 
 mkdir -p build "$out"
