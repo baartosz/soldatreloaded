@@ -41,7 +41,7 @@ Don't edit anything here by hand but this file: the pictures and `results.txt` a
 Run it with every change to the netcode or to a scene, and commit what changed along with it:
 
 ```bash
-scripts/netcode-strips.sh --commit
+scripts/netcode-strips.sh
 ```
 
 The runs are the same every time, so a picture that changed means the scene did. The exception is

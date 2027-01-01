@@ -773,13 +773,13 @@ odin test tests/netlab -define:NETLAB_KNOWN=true -define:ODIN_TEST_NAMES=netlab_
 What the netcode makes of a ping of 150 is told in pictures, a scene each: a grenade thrown as
 someone runs past, a line that goes out as a player turns, shoots or throws, M79 rounds, and
 two players after one medkit, gun or flag. A picture is the scene's key frames, on both
-players' screens and the server, drawn as the game draws them, with what was measured under it:
+players' screens and the server, drawn as the game draws them, with what was measured under it. They go to
+[docs/netcode-strips](docs/netcode-strips), to commit with the change:
 
 ```bash
-scripts/netcode-strips.sh --keep     # before a change: build/netlab/strips, kept
+scripts/netcode-strips.sh --keep     # before a change: drawn, and kept
 scripts/netcode-strips.sh            # after it: each beside its "before", and what changed
 scripts/netcode-strips.sh race_02_gun   # one scene alone
-scripts/netcode-strips.sh --commit   # into docs/netcode-strips, to commit with the change
 ```
 
 The scenes are in `tests/netlab/strips_test.odin`, captions and all. A caption says what the test

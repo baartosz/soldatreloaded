@@ -11,13 +11,11 @@ The scenes are tests, in `tests/netlab/strips_test.odin`; the recorder is
 scripts/netcode-strips.sh --keep     # before a change: drawn, and kept as the "before"
 scripts/netcode-strips.sh            # after it: <scene>_compare.png, and which measures changed
 scripts/netcode-strips.sh race_02_gun   # one scene alone
-scripts/netcode-strips.sh --commit   # and put the pictures in docs/netcode-strips, to commit
 ```
 
-The pictures and `results.txt` are in `build/netlab/strips`, which git leaves out. The ones as of
-the last change to the netcode are committed in [netcode-strips/](netcode-strips/), so a change's
-diff shows what it did to each scene: run with `--commit` along with every change to the netcode
-or a scene. The runs are the same every time and so are the pictures, byte for byte on one
+The pictures and `results.txt` go to [netcode-strips/](netcode-strips/), and are committed along with
+every change to the netcode or a scene, so its diff shows what it did to each. The runs themselves
+and the `_compare` pictures are in `build/netlab/strips`, which git leaves out. The runs are the same every time and so are the pictures, byte for byte on one
 machine, but for the glow of a flag, which goes by the clock (s15); another graphics card may
 round a pixel otherwise.
 
