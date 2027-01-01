@@ -787,7 +787,7 @@ had a player do, or what was seen to happen in that very run, never what the net
 to make of it: so they stay true as it changes. The tests pass whatever it does, so long as the
 scenes play out. [docs/netcode-strips.md](docs/netcode-strips.md) is how to write one.
 
-Three benchmarks of the netcode are in `tests/benchmark`, off unless asked for. Each plays the same
+Four benchmarks of the netcode are in `tests/benchmark`, off unless asked for. Each plays the same
 match every time. The bytes sent in play are weighed by:
 
 ```bash
@@ -817,6 +817,15 @@ scripts/netlab-time.py          # after it: both, taking turns, and whether it i
 
 Each side is built five times over: Odin lays the same code out otherwise in every build, which
 alone is worth a few percent.
+
+Those are what the netcode costs. What it makes of a line for those who play on it, whether their
+hits count, the others are where they are shown, how late it all is and how soon it mends, is told
+for five lines: a clean one, a ping of 150, jitter, loss, and a line that goes out:
+
+```bash
+scripts/netlab-quality.py --keep   # before a change
+scripts/netlab-quality.py          # after it: what got better or worse, beyond the luck of the matches
+```
 
 To play on a bad line yourself, against neural bots on theirs:
 
