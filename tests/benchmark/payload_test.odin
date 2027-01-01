@@ -19,7 +19,7 @@ import netlab "../netlab"
 // Feel free to update the numbers in EXPECTED_PAYLOADS if you changed the netcode and you think its alright.
 // If you dont know why this test broke, you're probably doing something wrong.
 //
-// It is left out unless asked for:
+// It's off by default, to keep the normal test run fast. To run it:
 //
 //   odin test tests/benchmark -define:NETLAB_PAYLOAD=true
 
@@ -53,7 +53,7 @@ r13_payload :: proc(t: ^testing.T) {
 	if !NETLAB_PAYLOAD do return
 	lab := netlab.lab_open(t, {delay = 1}, map_name = "ctf_Mint")
 	defer netlab.lab_close(lab)
-	base := game.flag_base(&lab.sv.game.polymap, .Alpha_Flag) // on level ground, where they all fight
+	base := game.flag_base(&lab.sv.game.polymap, .Alpha_Flag) // they all fight here, because the ground is flat
 	if !netlab.lab_six(lab, lines = PAYLOAD_LINES[:]) do return
 	for c, i in lab.clients {
 		lab.sv.game.world.spawns_set[c.line.slot] = base + {f32(i) * 25 - 130 if i < 3 else f32(i) * 25 + 40, -5}
@@ -76,14 +76,14 @@ r13_payload :: proc(t: ^testing.T) {
 		}
 	}
 
-	seen: map[string]int // the server's rulings
+	seen: map[string]int // what happened on the server, and how many times
 	defer delete(seen)
 	for ruling in lab.rulings[ruled:] do seen[fmt.tprint(reflect.union_variant_typeid(ruling))] += 1
 	bytes, count: [nettrace.Fake_Way][net.Msg_Kind]int
 	most: [nettrace.Fake_Way]int
 	total: [nettrace.Fake_Way]int
 	for p in lab.net.packets[first:] {
-		if p.what != .Message || p.copy_of != 0 do continue // a copy is the line's doing
+		if p.what != .Message || p.copy_of != 0 do continue // duplicates are made by the fake network, we didn't send them
 		bytes[p.way][p.kind] += len(p.data) * int(p.tries)
 		count[p.way][p.kind] += int(p.tries)
 		total[p.way] += len(p.data) * int(p.tries)
@@ -100,12 +100,12 @@ r13_payload :: proc(t: ^testing.T) {
 	fmt.print(strings.to_string(said))
 
 	if ODIN_OS != .Linux || ODIN_ARCH != .amd64 do return
-	// the scene had in it what it is there to weigh
+	// Make sure the match had everything we want to weigh in it, or the numbers mean little.
 	for what in ([?]typeid{game.Damage, game.Kill, game.Respawn, game.Gun_Drop, game.Flag_Grab, game.Flag_Capture, game.Pickup}) {
 		netlab.lab_expect(lab, seen[fmt.tprint(what)] > 0, "a %v in it", what)
 	}
 	for gun in SECONDARIES do netlab.lab_expect(lab, fired[gun] > 0, "the %v is used", gun)
-	for gun in PRIMARIES[1:] do netlab.lab_expect(lab, fired[gun] > 0, "the %v is used", gun) // all but the Eagles, put away before a shot
+	for gun in PRIMARIES[1:] do netlab.lab_expect(lab, fired[gun] > 0, "the %v is used", gun) // not the Eagles: that player switches guns before firing them
 	netlab.lab_expect(lab, fired[.Frag_Grenade] > 0, "a grenade is thrown")
 	for kind in ([?]net.Msg_Kind{.Client_State, .Chat}) do netlab.lab_expect(lab, count[.Up][kind] > 0, "a %v up", kind)
 	for kind in ([?]net.Msg_Kind{.Snapshot, .Chat, .Text}) do netlab.lab_expect(lab, count[.Down][kind] > 0, "a %v down", kind)
@@ -125,7 +125,7 @@ r13_payload :: proc(t: ^testing.T) {
 `, payload_change(now.player, EXPECTED_PAYLOADS.player), payload_change(now.server, EXPECTED_PAYLOADS.server), now.player, now.server)
 }
 
-// The same, as EXPECTED_PAYLOADS has it written.
+// Equal to 3 decimals, as that's how EXPECTED_PAYLOADS is written.
 @(private = "file")
 payload_same :: proc(now, was: f64) -> bool {return abs(now - was) < 0.00051}
 
@@ -135,8 +135,8 @@ payload_change :: proc(now, was: f64) -> string {
 	return fmt.tprintf("%.3f -> %.3f bytes a tick (%+.3f, %+.2f%%)", was, now, now - was, (now - was) / max(was, 1) * 100)
 }
 
-// What is done to the players, by the ticks played: their guns, a flag and the kits come
-// to them, and what they say.
+// Scripted events: gives out guns, a flag and kits, and sends chat, at fixed ticks.
+// Without them, the bots might never send some kinds of messages.
 @(private = "file")
 payload_stage :: proc(lab: ^netlab.Lab, at: int) {
 	red, blue := lab.clients[0], lab.clients[3]
@@ -168,8 +168,8 @@ payload_stage :: proc(lab: ^netlab.Lab, at: int) {
 	}
 }
 
-// A player's keys: at the nearest enemy, about the base, a flag brought home, and by the
-// ticks played a grenade, a reload, the other gun, a gun dropped.
+// Presses a player's keys: moves at random near the base, shoots at the nearest enemy, takes a flag
+// home. Throws a grenade, reloads, switches and drops guns at fixed ticks, so that each one happens.
 @(private = "file")
 payload_play :: proc(c: ^netlab.Lab_Client, move: ^game.Buttons, keys: ^game.Rng, base: utils.Vec2, at: int) {
 	choices := [?]game.Buttons{{.Left}, {.Right}, {.Left, .Jump}, {.Right, .Jump}, {.Left, .Jet}, {.Right, .Jet}, {.Crouch}, {.Right, .Prone}, {}}
@@ -180,7 +180,7 @@ payload_play :: proc(c: ^netlab.Lab_Client, move: ^game.Buttons, keys: ^game.Rng
 		c.buttons = c.buttons - {.Left, .Right, .Crouch, .Prone} + {.Left if off > 0 else .Right}
 	}
 
-	if me.arsenal.primary.weapon == .LAW do c.buttons = {.Crouch} // it fires from there alone
+	if me.arsenal.primary.weapon == .LAW do c.buttons = {.Crouch} // the LAW only fires while crouching
 
 	near := f32(1e9)
 	for &other in c.world.world.soldiers {
@@ -191,9 +191,9 @@ payload_play :: proc(c: ^netlab.Lab_Client, move: ^game.Buttons, keys: ^game.Rng
 	case 40 ..< 70:   c.buttons += {.Throw}
 	case 150 ..< 153: c.buttons += {.Reload}
 	case 210 ..< 213, 310 ..< 313: c.buttons += {.Change}
-	case 250 ..< 280: c.buttons += {.Drop} if me.arsenal.primary.weapon == .Shuriken else {.Fire} // which is thrown by that key
+	case 250 ..< 280: c.buttons += {.Drop} if me.arsenal.primary.weapon == .Shuriken else {.Fire} // shurikens are thrown with the drop key
 	case 330 ..< 333: c.buttons += {.Drop}
-	case 120 ..< 123: // the trigger let go of
-	case:             if near < 600 && at %% 50 < 44 do c.buttons += {.Fire} // let go of now and then, for the guns that ask it
+	case 120 ..< 123: // don't shoot for a moment
+	case:             if near < 600 && at %% 50 < 44 do c.buttons += {.Fire} // released now and then, because some guns need a new press for every shot
 	}
 }

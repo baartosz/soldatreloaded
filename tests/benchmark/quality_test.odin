@@ -16,16 +16,15 @@ import res "../../core/resources"
 import "../../core/utils"
 import netlab "../netlab"
 
-// What the netcode makes of a line, for those who play on it: whether their hits count, whether
-// the others are where they are shown, how late all of it is, how long it takes to mend.
+// What the netcode is like to play on: do hits count, are the others where I see them, how late is
+// everything, how fast does it recover. The other benchmarks only say what it costs.
 //
-// !! Run it with scripts/netlab-quality.py: it plays every line on many seeds, and says what
-// changed since a run before.
+// !! Run it with scripts/netlab-quality.py. One match proves nothing: any netcode change makes the
+// bots play differently. The script plays many matches and tells real changes from luck.
 //
-// Three on three on ctf_Ash, played by the game's bots from what each one's client shows, all six
-// on the same line, all with the same gun and no grenades: so that what a line does to one kind of
-// shot isn't mixed with what another does to another. One match a run, its line, gun and seed by
-// QUALITY_LINE, QUALITY_GUN and QUALITY_SEED in the environment.
+// 3v3 on ctf_Ash with bots. Everyone has the same connection and the same gun, and no grenades, so
+// that a problem with one gun or one kind of connection isn't hidden by the others.
+// This test plays one match. The script picks it with QUALITY_LINE, QUALITY_GUN and QUALITY_SEED.
 
 NETLAB_QUALITY :: #config(NETLAB_QUALITY, false)
 QUALITY_SECONDS :: #config(QUALITY_SECONDS, 60)
@@ -34,40 +33,52 @@ QUALITY_SECONDS :: #config(QUALITY_SECONDS, 60)
 Quality_Line :: struct {
 	name: string,
 	line: nettrace.Fake_Line,
-	out:  int, // ticks that a player's line is out, one player after another; 0 for never
+	out:  int, // cut one player off for this many ticks, then the next one. 0: never
 }
 @(private = "file", rodata)
 QUALITY_LINES := [?]Quality_Line {
-	{"clean",  {delay = 1}, 0},             // a ping of 33
-	{"far",    {delay = 4}, 0},             // 150
-	{"jitter", {delay = 4, jitter = 3}, 0}, // 150, a packet up to 50 ms later than it should be
-	{"loss",   {delay = 4, loss = 5}, 0},   // 150, one in twenty lost
-	{"outage", {delay = 4}, 30},            // 150, and half a second of nothing now and then
+	{"clean",  {delay = 1}, 0},             // 33 ms ping
+	{"far",    {delay = 4}, 0},             // 150 ms
+	{"jitter", {delay = 4, jitter = 3}, 0}, // 150 ms, packets up to 50 ms late
+	{"loss",   {delay = 4, loss = 5}, 0},   // 150 ms, 5% of packets lost
+	{"outage", {delay = 4}, 30},            // 150 ms, with half-second cuts
 }
 @(private = "file")
-OUTAGE_EVERY :: 6 * game.TICK_RATE // from one player's to the next one's
+OUTAGE_EVERY :: 6 * game.TICK_RATE // a new cut every 6 seconds
 @(private = "file")
-MENDED_FOR :: 10 // ticks that all must be right, to be called mended
+MENDED_FOR :: 10 // recovered means everything was right for this many ticks in a row
 @(private = "file")
-NEVER_MENDED :: OUTAGE_EVERY - 60 // and what it counts as if it isn't by then
+NEVER_MENDED :: OUTAGE_EVERY - 60 // stop waiting here, and count it as this long
 
 @(private = "file")
-OUT_OF_PLACE :: f32(10) // units: about a soldier's half width
+OUT_OF_PLACE :: f32(10) // units. A soldier is about 26 tall
 @(private = "file")
-THROWN :: f32(30) // units in a tick: faster than anyone goes
+THROWN :: f32(30) // units in one tick. Nobody moves faster than about 5, so this is a teleport
 
 @(private = "file", rodata)
 QUALITY_GUNS := [?]struct {name: string, gun: res.Weapon} {
-	{"steyr", .Steyr_AUG},  // a stream of bullets
-	{"m79", .M79},          // blasts
-	{"barrett", .Barrett},  // one shot, that must be right
-	{"spas12", .Spas12},    // pellets, many at once
+	{"steyr", .Steyr_AUG},  // many bullets
+	{"m79", .M79},          // explosions
+	{"barrett", .Barrett},  // single shots
+	{"spas12", .Spas12},    // many pellets at once
 }
 
-// Each the sum of what was seen over how often it was looked for; the script has what they mean.
 @(private = "file")
-Measure :: enum {Uncounted, Unseen, Place, Far_Out, Apart, View, Moved, Thrown, Told, Covered, Mended}
+Measure :: enum {
+	Uncounted, // my hits that the server never counted
+	Unseen,    // the server counted my hit, but I didn't see it land, or only later
+	Place,     // how far the others are from where the server had them on that tick
+	Far_Out,   // how often that is more than OUT_OF_PLACE
+	Apart,     // how far the others are from where they see themselves right now
+	View,      // how many ticks my screen is behind the server
+	Moved,     // how far the others get moved by corrections
+	Thrown,    // how often my own soldier teleports
+	Told,      // ticks from pulling the trigger until the target knows it was hit
+	Covered,   // how often I learn of a hit when I'm already behind cover
+	Mended,    // ticks until all is right again after a cut
+}
 
+// A total and how many times we looked. The script divides them, over all matches.
 @(private = "file")
 Sum :: struct {
 	of, over: f64,
@@ -79,7 +90,7 @@ add :: proc(sum: ^Sum, of: f64, over: f64 = 1) {
 	sum.over += over
 }
 
-// The server's soldiers after one of its ticks.
+// Where everyone was on one tick, in the server's world or in a client's.
 @(private = "file")
 Placed :: struct {
 	tick:     u32,
@@ -96,13 +107,13 @@ placed_of :: proc(g: ^game.Game, lab: ^netlab.Lab) -> (p: Placed) {
 	return
 }
 
-// A client's line gone, and how its screen comes back.
+// A player cut off, and how their screen recovers.
 @(private = "file")
 Outage :: struct {
 	who:    int,
-	until:  int, // the tick it is back, 0 for none to watch
-	behind: int, // how far behind its view was before
-	right:  int, // ticks that all has been right in a row
+	until:  int, // when the connection comes back. 0: nobody is cut off or recovering
+	behind: int, // how far behind the server their screen was before the cut
+	right:  int, // how many ticks in a row everything was right
 }
 
 @(test)
@@ -122,20 +133,20 @@ quality_ctf :: proc(t: ^testing.T) {
 	defer netlab.lab_close(lab)
 	rng := game.Rng{seed * 7919}
 	loadouts: [6]game.Loadout
-	for &loadout in loadouts do loadout = {gun, .USSOCOM, .Jets} // the bots fight with the first
+	for &loadout in loadouts do loadout = {gun, .USSOCOM, .Jets} // bots stick to the primary, so the USSOCOM stays unused
 	if !netlab.lab_six(lab, loadouts[:]) do return
 	lines: [6]nettrace.Fake_Line
 	for &line in lines do line = on.line
 	netlab.lab_lines(lab, lines[:])
 	netlab.lab_play_all(lab, &rng)
-	for c in lab.clients do c.aside, c.line.tap = proc "c" () {}, nil // no demo of it
-	tick :: proc(lab: ^netlab.Lab) { // without the lab's own record of it
+	for c in lab.clients do c.aside, c.line.tap = proc "c" () {}, nil // don't record demos, it's slow
+	tick :: proc(lab: ^netlab.Lab) { // like lab_tick, but keeps no recording: it's slow too
 		for c in lab.clients do for s in netlab.sides_of(lab, c) do s.arsenal.grenades = 0
 		nettrace.fake_net_step(&lab.net)
 		server.server_pump(lab.sv, server.TICK_SECONDS)
 		for c in lab.clients do netlab.client_tick(c)
 	}
-	for _ in 0 ..< 5 * game.TICK_RATE { // the views settled on the line
+	for _ in 0 ..< 5 * game.TICK_RATE { // warm up, so that joining isn't measured
 		tick(lab)
 		free_all(context.temp_allocator)
 	}
@@ -149,15 +160,16 @@ quality_ctf :: proc(t: ^testing.T) {
 	past := make([]Placed, 256)
 	defer delete(past)
 	last: [6]Placed
-	// bullets of the one in the other: those the other isn't told of yet, and those it was told
-	// of before the one's own screen came to them
+	// The shooter and the target learn of a hit at different times, either one first.
+	// fired: the shooter saw it, the target doesn't know yet. told: the other way round.
+	// Both are [shooter][target].
 	fired, told: [6][6][dynamic]Bullet
 	defer for k in 0 ..< 6 do for j in 0 ..< 6 {
 		delete(fired[k][j])
 		delete(told[k][j])
 	}
 	outage: Outage
-	strays: [6][dynamic]Stray // hits by anything but the gun: fists, mostly
+	strays: [6][dynamic]Stray // hits with anything but the tested gun, mostly fists. Left out of Uncounted
 	defer for list in strays do delete(list)
 
 	for now in 0 ..< QUALITY_SECONDS * game.TICK_RATE {
@@ -209,7 +221,7 @@ quality_ctf :: proc(t: ^testing.T) {
 				if hit.shooter != c.line.slot || hit.target == c.line.slot || hit.amount <= 0 || !target.active || target.team == me.team do continue
 				j := whose(lab, hit.target)
 				shot := Bullet{now, now - int(hit.airtime), in_sight(c.world, c.line.slot, hit.target)}
-				if target.vitals.dead { // no wound to come, but it may be the one that it is told to have died of
+				if target.vitals.dead { // too late to count as a hit, but this may be the bullet that killed them
 					if hit.weapon == gun && hit.part != 0 do if wound, early := oldest(&told[k][j], now); early do bullet_told(&sums, shot, wound)
 					continue
 				}
@@ -218,12 +230,12 @@ quality_ctf :: proc(t: ^testing.T) {
 					continue
 				}
 				sums[.Uncounted].over += 1
-				if hit.part == 0 || gun == .M79 do continue // a blast: it doesn't say how long it flew
+				if hit.part == 0 || gun == .M79 do continue // explosions don't say when they were fired
 				if wound, early := oldest(&told[k][j], now); early do bullet_told(&sums, shot, wound)
 				else do append(&fired[k][j], shot)
 			}
 			for eat in sa.slice(&c.line.stream.eats.recent) {
-				// neither one of its own team's, which rightly wounds nobody, nor one on someone killed meanwhile
+				// Hits on teammates never count, and the target may have died meanwhile: not the netcode's fault.
 				if eat.cause == .Target_Gone || me.team == c.world.world.soldiers[eat.target].team do continue
 				stray := false
 				for s in strays[k] do stray ||= s == {eat.tick, eat.target}
@@ -241,11 +253,11 @@ quality_ctf :: proc(t: ^testing.T) {
 			}
 		}
 
-		// a wound as its target hears of it: after every client's hits of this tick
+		// The targets learn of their wounds. After the loop above, so that this tick's hits are known.
 		for c, k in lab.clients do for ruling in sa.slice(&c.world.output.rulings) {
 			wound := ruling.(game.Damage) or_continue
 			if wound.target != c.line.slot || wound.attacker == c.line.slot || wound.health_before <= 0 || wound.weapon != gun do continue
-			if wound.part == 0 || gun == .M79 do continue // a blast, which goes round corners too
+			if wound.part == 0 || gun == .M79 do continue // explosions: no firing time, and they reach behind cover anyway
 			shooter := whose(lab, wound.attacker)
 			wounded := Bullet{now, now, in_sight(c.world, wound.attacker, c.line.slot)}
 			if shot, seen := oldest(&fired[shooter][k], now); seen do bullet_told(&sums, shot, wounded)
@@ -262,7 +274,7 @@ quality_ctf :: proc(t: ^testing.T) {
 	sums[.Moved].of = corrected
 	sums[.Unseen] = {unseen, unseen + awarded}
 
-	// read by the script: what was seen over how often it was looked for
+	// The script reads this line: each measure as total/count.
 	said := strings.builder_make()
 	defer strings.builder_destroy(&said)
 	fmt.sbprintf(&said, "quality: line=%s gun=%s seed=%d", name, armed, seed)
@@ -270,34 +282,36 @@ quality_ctf :: proc(t: ^testing.T) {
 	fmt.println(strings.to_string(said))
 }
 
-// How many ticks behind the server's present the client's screen is.
+// How many ticks the client's screen is behind the server.
 @(private = "file")
 behind_of :: proc(lab: ^netlab.Lab, c: ^netlab.Lab_Client) -> int {
 	return int(lab.sv.game.world.tick) - int(c.world.world.tick)
 }
 
+// A hit with something else than the tested gun.
 @(private = "file")
 Stray :: struct {
-	tick:   u32, // on show as it struck, as an Eat has it
+	tick:   u32, // the same tick an Eat would have, so that the two can be matched
 	target: game.Soldier_Id,
 }
 
-// A bullet that struck, as the shooter's screen has it or as the target heard of it.
+// A bullet that hit, as seen by the shooter or by the target.
 @(private = "file")
 Bullet :: struct {
-	now:     int,
-	trigger: int,  // when it was fired; the shooter's alone to say
-	sight:   bool, // the two in sight of each other, on that screen
+	now:     int,  // when they learned of it
+	trigger: int,  // when it was fired. Only the shooter knows
+	sight:   bool, // could they see each other at that moment, on that screen
 }
 
+// Both sides know of the bullet now: add up how late that was.
 @(private = "file")
 bullet_told :: proc(sums: ^[Measure]Sum, shot, wound: Bullet) {
 	add(&sums[.Told], f64(wound.now - shot.trigger))
 	add(&sums[.Covered], 1 if shot.sight && !wound.sight else 0)
 }
 
-// Takes the oldest out of `list`, those left from over two seconds ago thrown away: the other
-// side of them never came.
+// Takes the oldest bullet out of the list. Oldest first, because the messages don't say which bullet
+// a wound is from. Bullets older than 2 seconds are dropped: the other side never learned of them.
 @(private = "file")
 oldest :: proc(list: ^[dynamic]Bullet, now: int) -> (it: Bullet, ok: bool) {
 	for len(list) > 0 && now - list[0].now > 2 * game.TICK_RATE do ordered_remove(list, 0)
@@ -307,7 +321,7 @@ oldest :: proc(list: ^[dynamic]Bullet, now: int) -> (it: Bullet, ok: bool) {
 	return it, true
 }
 
-// Whether nothing that stops a bullet stands between the two, from middle to middle.
+// Could a bullet fly from one soldier to the other, with no wall between them?
 @(private = "file")
 in_sight :: proc(g: ^game.Game, from, to: game.Soldier_Id) -> bool {
 	a, b := &g.world.soldiers[from], &g.world.soldiers[to]
@@ -315,6 +329,7 @@ in_sight :: proc(g: ^game.Game, from, to: game.Soldier_Id) -> bool {
 	return !blocked
 }
 
+// Which of the six clients plays this soldier.
 @(private = "file")
 whose :: proc(lab: ^netlab.Lab, slot: game.Soldier_Id) -> int {
 	for c, k in lab.clients do if c.line.slot == slot do return k

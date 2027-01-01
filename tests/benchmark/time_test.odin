@@ -10,13 +10,15 @@ import "../../apps/server"
 import "../../core/nettrace"
 import netlab "../netlab"
 
-// How long a tick of capture the flag takes the server and a client, by the clock: the match of
-// cpu_cost_test.odin and the same parts of it, at the processor's own pace. Left out unless asked for:
-// scripts/netlab-time.py builds it, plays it many times over and says what came of it.
+// How long a tick takes on this machine, for the server and for a client.
+// It plays the same match as cpu_cost. That one counts work, this one also sees slow memory.
+//
+// !! Run it with scripts/netlab-time.py. One run says little: other programs slow it down, and every
+// build is a bit faster or slower by chance. The script makes several builds and runs each many times.
 
 NETLAB_TIME :: #config(NETLAB_TIME, false)
 
-// The clock, running or not.
+// A stopwatch.
 @(private = "file")
 Watch :: struct {
 	running: bool,
@@ -24,8 +26,9 @@ Watch :: struct {
 	spent:   time.Duration,
 }
 @(private = "file")
-watch: Watch // the one test's here; the lab's hook is handed nothing
+watch: Watch // global, because the lab's `aside` callback takes no arguments
 
+// Starts it, or stops it if it runs.
 @(private = "file")
 watch_toggle :: proc "c" () {
 	now := time.tick_now()
@@ -34,7 +37,7 @@ watch_toggle :: proc "c" () {
 	watch.began = now
 }
 
-// What was on it, and back to none.
+// Returns the time in nanoseconds and resets it.
 @(private = "file")
 watch_take :: proc() -> i64 {
 	defer watch.spent = 0
@@ -44,14 +47,14 @@ watch_take :: proc() -> i64 {
 @(test)
 time_ctf :: proc(t: ^testing.T) {
 	if !NETLAB_TIME do return
-	context.allocator = runtime.heap_allocator() // as the programs have it, not the test runner's own
+	context.allocator = runtime.heap_allocator() // what the real game uses. The test runner's own would skew the times
 	lab := ctf_open(t, watch_toggle)
 	defer netlab.lab_close(lab)
 	if t.error_count > 0 do return
 	played := ctf_played(lab)
 	took := strings.builder_make()
 	defer strings.builder_destroy(&took)
-	watch = {} // it ran for nothing so far
+	watch = {} // drop what it timed during the warm-up
 	for _ in 0 ..< CTF_TICKS {
 		nettrace.fake_net_step(&lab.net)
 		watch_toggle()
@@ -68,7 +71,7 @@ time_ctf :: proc(t: ^testing.T) {
 		ctf_see(&played, lab)
 		free_all(context.temp_allocator)
 	}
-	// read by the script: the server's nanoseconds and each client's, a tick a line
+	// One line per tick, in nanoseconds: the server, then each client. The script reads them.
 	fmt.print(strings.to_string(took))
 	ctf_say(&played, lab, "time_ctf")
 }

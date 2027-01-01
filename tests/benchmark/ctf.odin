@@ -10,18 +10,17 @@ import "../../core/game"
 import "../../core/nettrace"
 import netlab "../netlab"
 
-// The match that a tick's cost (cpu_cost_test.odin) and its time (time_test.odin) are taken of: three
-// on three on ctf_Ash, each a real client on a line of its own and played by one of the game's
-// bots. The same every time.
+// The match that the cpu_cost and time benchmarks play: 3v3 CTF on ctf_Ash, bots on every client.
+// Same seed, same match. That way, two builds can be compared on exactly the same work.
 
 CTF_SECONDS :: #config(CTF_SECONDS, 15)
-CTF_SEED :: #config(CTF_SEED, 7) // a match with deaths and a flag taken
+CTF_SEED :: #config(CTF_SEED, 7) // picked because this match has kills and a flag grab
 CTF_TICKS :: CTF_SECONDS * game.TICK_RATE
 
 @(private = "file")
 CTF_LINES := [6]nettrace.Fake_Line {
-	{delay = 1}, {delay = 2, jitter = 1}, {delay = 4, jitter = 1}, // Alpha: a ping of 33, 85, 150
-	{delay = 1}, {delay = 2, jitter = 1}, {delay = 3, jitter = 1, loss = 1}, // Bravo: 33, 85, 120 and losing
+	{delay = 1}, {delay = 2, jitter = 1}, {delay = 4, jitter = 1}, // Alpha: 33, 85 and 150 ms ping
+	{delay = 1}, {delay = 2, jitter = 1}, {delay = 3, jitter = 1, loss = 1}, // Bravo: 33, 85 and 120 ms, the last with 1% loss
 }
 @(private = "file")
 CTF_LOADOUTS := [6]game.Loadout {
@@ -29,15 +28,16 @@ CTF_LOADOUTS := [6]game.Loadout {
 	{.Desert_Eagles, .USSOCOM, .Jets}, {.MP5, .USSOCOM, .Jets}, {.Spas12, .USSOCOM, .Jets},
 }
 
-// What came of it, for telling one match from another.
+// What happened in the match. Used to tell whether two runs played the same one.
 Ctf_Played :: struct {
 	shots, wounds, deaths, grabs, captures: int,
-	packets: int, // sent before it
-	sum:     u64, // of where everyone was all along
+	packets: int, // packets sent before we started measuring
+	sum:     u64, // hash of everyone's position and health on every tick
 }
 
-// The match about to begin: everyone in and off their spawn, the lines settled. `aside` is called
-// before and after each bot's thinking. The test has failed if it didn't come to that.
+// Starts the match and plays the first 3 seconds, so that joining and spawning aren't measured.
+// `aside` is called before and after each bot thinks, so that a benchmark can leave that out.
+// Check t.error_count after it: the match may have failed to start.
 ctf_open :: proc(t: ^testing.T, aside: proc "c" ()) -> ^netlab.Lab {
 	lab := netlab.lab_open(t, {delay = 1}, CTF_SEED)
 	rng := game.Rng{CTF_SEED}
@@ -53,7 +53,7 @@ ctf_played :: proc(lab: ^netlab.Lab) -> Ctf_Played {
 	return {packets = len(lab.net.packets), sum = 0xcbf29ce484222325}
 }
 
-// After each tick.
+// Call after every tick: counts what happened in it.
 ctf_see :: proc(p: ^Ctf_Played, lab: ^netlab.Lab) {
 	for ruling in sa.slice(&lab.sv.game.output.rulings) do #partial switch _ in ruling {
 	case game.Damage:       p.wounds += 1
@@ -70,7 +70,7 @@ ctf_see :: proc(p: ^Ctf_Played, lab: ^netlab.Lab) {
 	}
 }
 
-// At the end, in a line of names and numbers.
+// Call at the end: prints the match as one line. The scripts read it.
 ctf_say :: proc(p: ^Ctf_Played, lab: ^netlab.Lab, name: string) {
 	sent: int
 	for packet in lab.net.packets[p.packets:] do sent += len(packet.data)
