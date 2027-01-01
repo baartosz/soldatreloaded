@@ -113,3 +113,6 @@ hack_03_flag_from_afar
 hack_04_shot_from_the_past
   good	The shot dated as it was sent doesn't hit Kate
   bad	The same shot dated 800 ms back hits Kate, 130 units from where Kate is by then
+bug_06_told_before_the_hit
+  bad	John's screen is told of the hit 16 ms before the bullet hits Kate there
+  bad	As it is told, the bullet is still 48 units short of Kate on John's screen

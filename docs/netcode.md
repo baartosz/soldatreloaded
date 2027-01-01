@@ -297,6 +297,12 @@ target's line alone. The strip `bug_04_hit_not_counted` is one such shot. An M79
 does the same (`bug_05_explosion_elsewhere`): it goes off on the target on the shooter's screen, and
 flies on to go off elsewhere on the server.
 
+It happens the other way round too: the server has the hit in that tick, and the shooter's screen a tick
+later or never. If the bullet flew for longer than a round trip, the server's word of the hit is then there
+before it: the target loses health with the bullet still on its way (`bug_06_told_before_the_hit`). It is
+rare, and mostly by a single tick. An M79 round never does it, as the server's word of where it ended sets
+it off on the shooter's screen in the same tick.
+
 One's own blast is judged against where one is when the server hears of the shot, not where one was as
 it went off: a shot is run forward, but its owner isn't put back. So a boost whose shot comes late does
 less damage or none, and throws one as far as ever (`push_05_barrel_boost_late_packets`).
