@@ -51,6 +51,9 @@ MENDED_FOR :: 10 // recovered means everything was right for this many ticks in 
 NEVER_MENDED :: OUTAGE_EVERY - 60 // stop waiting here, and count it as this long
 
 @(private = "file")
+EARLY_MOST :: 4 // ticks. A hit that lands later than this after a wound is another bullet's: the Steyr fires every 5 or so
+
+@(private = "file")
 OUT_OF_PLACE :: f32(10) // units. A soldier is about 26 tall
 @(private = "file")
 THROWN :: f32(30) // units in one tick. Nobody moves faster than about 5, so this is a teleport
@@ -66,7 +69,8 @@ QUALITY_GUNS := [?]struct {name: string, gun: res.Weapon} {
 @(private = "file")
 Measure :: enum {
 	Uncounted, // my hits that the server never counted
-	Unseen,    // the server counted my hit, but I didn't see it land, or only later
+	Unseen,    // the server counted my hit, but on my screen it never landed
+	Early,     // I was told of my hit before it landed on my screen (the scene bug_06)
 	Place,     // how far the others are from where the server had them on that tick
 	Far_Out,   // how often that is more than OUT_OF_PLACE
 	Apart,     // how far the others are from where they see themselves right now
@@ -152,7 +156,7 @@ quality_ctf :: proc(t: ^testing.T) {
 		free_all(context.temp_allocator)
 	}
 	squeezed := snapshots_squeezed(lab)
-	corrected, unseen, awarded: f64
+	corrected: f64
 	for c in lab.clients {
 		c.line.stream.eats = {}
 		corrected -= f64(c.line.stream.stats.correction)
@@ -169,6 +173,15 @@ quality_ctf :: proc(t: ^testing.T) {
 	defer for k in 0 ..< 6 do for j in 0 ..< 6 {
 		delete(fired[k][j])
 		delete(told[k][j])
+	}
+	// The same for the shooter alone, for Unseen and Early: the hits I saw that no wound came of yet,
+	// and the wounds I was told of that I saw no hit for yet. In ticks, both [shooter][target].
+	// Not taken from the game's own counter (eats): it calls a hit unseen if it kills in the same
+	// frame, because the target is already dead when the bullet lands. That was most of them.
+	landed, wounds: [6][6][dynamic]int
+	defer for k in 0 ..< 6 do for j in 0 ..< 6 {
+		delete(landed[k][j])
+		delete(wounds[k][j])
 	}
 	outage: Outage
 	strays: [6][dynamic]Stray // hits with anything but the tested gun, mostly fists. Left out of Uncounted
@@ -217,11 +230,19 @@ quality_ctf :: proc(t: ^testing.T) {
 			}
 			last[k] = its^
 
+			on_corpse: [6]bool // who was dead already as my bullet landed in this tick
 			for event in sa.slice(&c.world.output.events) {
 				hit := event.(game.Hit) or_continue
 				target := &c.world.world.soldiers[hit.target]
 				if hit.shooter != c.line.slot || hit.target == c.line.slot || hit.amount <= 0 || !target.active || target.team == me.team do continue
 				j := whose(lab, hit.target)
+				if hit.weapon == gun {
+					if told_first := &wounds[k][j]; len(told_first) > 0 {
+						ordered_remove(told_first, 0)
+						sums[.Early].of += 1
+					} else if target.vitals.dead do on_corpse[j] = true
+					else do append(&landed[k][j], now)
+				}
 				shot := Bullet{now, now - int(hit.airtime), in_sight(c.world, c.line.slot, hit.target)}
 				if target.vitals.dead { // too late to count as a hit, but this may be the bullet that killed them
 					if hit.weapon == gun && hit.part != 0 do if wound, early := oldest(&told[k][j], now); early do bullet_told(&sums, shot, wound)
@@ -235,6 +256,22 @@ quality_ctf :: proc(t: ^testing.T) {
 				if hit.part == 0 || gun == .M79 do continue // explosions don't say when they were fired
 				if wound, early := oldest(&told[k][j], now); early do bullet_told(&sums, shot, wound)
 				else do append(&fired[k][j], shot)
+			}
+			for ruling in sa.slice(&c.world.output.rulings) {
+				wound := ruling.(game.Damage) or_continue
+				if wound.attacker != c.line.slot || wound.target == c.line.slot || wound.health_before <= 0 || wound.weapon != gun do continue
+				j := whose(lab, wound.target)
+				sums[.Unseen].over += 1
+				sums[.Early].over += 1
+				if on_corpse[j] do continue // it landed in the very frame I was told
+				seen := &landed[k][j]
+				for len(seen) > 0 && now - seen[0] > 2 * game.TICK_RATE do ordered_remove(seen, 0) // the server never counted those
+				if len(seen) > 0 do ordered_remove(seen, 0)
+				else do append(&wounds[k][j], now)
+			}
+			for &waiting in wounds[k] do for len(waiting) > 0 && now - waiting[0] >= EARLY_MOST {
+				ordered_remove(&waiting, 0)
+				sums[.Unseen].of += 1
 			}
 			for eat in sa.slice(&c.line.stream.eats.recent) {
 				// Hits on teammates never count, and the target may have died meanwhile: not the netcode's fault.
@@ -270,12 +307,9 @@ quality_ctf :: proc(t: ^testing.T) {
 
 	for c in lab.clients {
 		corrected += f64(c.line.stream.stats.correction)
-		unseen += f64(c.line.stream.eats.stats.unseen)
-		awarded += f64(c.line.stream.eats.stats.awarded)
 	}
 	sums[.Left_Out] = {f64(snapshots_squeezed(lab) - squeezed), QUALITY_SECONDS * game.TICK_RATE * 6}
 	sums[.Moved].of = corrected
-	sums[.Unseen] = {unseen, unseen + awarded}
 
 	// The script reads this line: each measure as total/count.
 	said := strings.builder_make()

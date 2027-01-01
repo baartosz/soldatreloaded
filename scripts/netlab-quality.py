@@ -51,7 +51,8 @@ GUNS = {
 MEASURES = [
     ("DO MY HITS COUNT?", [
         ("Uncounted", "hits on my screen that never counted", "%", 100, 2),
-        ("Unseen", "hits that count before I see them land, or unseen", "%", 100, 2),
+        ("Unseen", "hits that count, but never land on my screen", "%", 100, 2),
+        ("Early", "hits I'm told of before they land on my screen", "%", 100, 2),
     ]),
     ("ARE THE OTHERS WHERE I SEE THEM?", [
         ("Place", "off from where the server had them that tick", "units", 1, 3),
