@@ -787,8 +787,8 @@ had a player do, or what was seen to happen in that very run, never what the net
 to make of it: so they stay true as it changes. The tests pass whatever it does, so long as the
 scenes play out. [docs/netcode-strips.md](docs/netcode-strips.md) is how to write one.
 
-Two benchmarks of the netcode are in `tests/benchmark`, off unless asked for. Each plays the same
-match every time and holds to the numbers written in it. The bytes sent in play are weighed by:
+Three benchmarks of the netcode are in `tests/benchmark`, off unless asked for. Each plays the same
+match every time. The bytes sent in play are weighed by:
 
 ```bash
 odin test tests/benchmark -define:NETLAB_PAYLOAD=true
@@ -807,6 +807,16 @@ The match is the same every time. A change to how the game plays makes it anothe
 script says: the counts are then of other work too. The script fails when a tick's cost isn't
 `EXPECTED_COST`, in the test, to the instruction, and says what to put there if the change is
 meant.
+
+How long the same ticks take on the machine at hand, in microseconds (Linux, no valgrind):
+
+```bash
+scripts/netlab-time.py --keep   # before a change
+scripts/netlab-time.py          # after it: both, taking turns, and whether it is quicker or slower
+```
+
+Each side is built five times over: Odin lays the same code out otherwise in every build, which
+alone is worth a few percent.
 
 To play on a bad line yourself, against neural bots on theirs:
 
