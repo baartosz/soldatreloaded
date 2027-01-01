@@ -8,6 +8,7 @@ import sa "core:container/small_array"
 
 import "../../core/game"
 import "../../core/nettrace"
+import net "../../core/network"
 import netlab "../netlab"
 
 // The match that the cpu_cost and time benchmarks play: 3v3 CTF on ctf_Ash, bots on every client.
@@ -31,7 +32,8 @@ CTF_LOADOUTS := [6]game.Loadout {
 // What happened in the match. Used to tell whether two runs played the same one.
 Ctf_Played :: struct {
 	shots, wounds, deaths, grabs, captures: int,
-	packets: int, // packets sent before we started measuring
+	packets:  int, // packets sent before we started measuring
+	squeezed: int, // the same, of snapshots that didn't fit
 	sum:     u64, // hash of everyone's position and health on every tick
 }
 
@@ -50,7 +52,7 @@ ctf_open :: proc(t: ^testing.T, aside: proc "c" ()) -> ^netlab.Lab {
 }
 
 ctf_played :: proc(lab: ^netlab.Lab) -> Ctf_Played {
-	return {packets = len(lab.net.packets), sum = 0xcbf29ce484222325}
+	return {packets = len(lab.net.packets), squeezed = snapshots_squeezed(lab), sum = 0xcbf29ce484222325}
 }
 
 // Call after every tick: counts what happened in it.
@@ -77,4 +79,25 @@ ctf_say :: proc(p: ^Ctf_Played, lab: ^netlab.Lab, name: string) {
 	fmt.printfln("%s: ticks=%d clients=%d shots=%d wounds=%d deaths=%d grabs=%d captures=%d packets=%d bytes=%d game=%016x",
 		name, CTF_TICKS, len(lab.clients), p.shots, p.wounds, p.deaths, p.grabs, p.captures, len(lab.net.packets) - p.packets, sent, p.sum)
 	testing.expect(lab.t, p.shots > 0 && p.deaths > 0, "they fought")
+	snapshots_fit(lab, p.squeezed)
+}
+
+// Fails the benchmark if a snapshot was too big for a packet since there were `before` of them.
+// The server then leaves things out until it fits, so the numbers look better than they are.
+snapshots_fit :: proc(lab: ^netlab.Lab, before: int, loc := #caller_location) -> bool {
+	squeezed := snapshots_squeezed(lab) - before
+	return testing.expectf(lab.t, squeezed == 0, `A SNAPSHOT DIDN'T FIT IN A PACKET (%d so far, by tick %d).
+
+  A packet takes %d bytes. When a snapshot is bigger, the server doesn't split it: it leaves out
+  events, soldiers and things until it fits. Players get those late, and they are missing from
+  the numbers here, which makes them look better than they are. So this run is worth nothing.
+
+  If you made the snapshots bigger, make them smaller again.
+`, squeezed, lab.net.now, net.MTU, loc = loc)
+}
+
+// How many snapshots so far were too big for a packet, so that the server left something out.
+snapshots_squeezed :: proc(lab: ^netlab.Lab) -> (n: int) {
+	for c in lab.clients do n += int(lab.sv.streams[c.line.slot].stats.squeezed)
+	return
 }

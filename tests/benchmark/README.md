@@ -1,7 +1,7 @@
 # Netcode benchmarks
 
-Three on three with bots, the real server and real clients on a made-up network. All are off in an
-ordinary test run and in the CI.
+The real server and real clients, on a made-up network. Three on three with bots, but for payload: that
+is one on one, by script. All are off in an ordinary test run and in the CI.
 
 | Benchmark | The question | Run it with | Takes |
 |---|---|---|---|
@@ -42,7 +42,10 @@ too. When they fail and you know why, paste in the numbers they print.
 ## Reading the results
 
 - **Look at quality first.** Fewer bytes or a quicker tick are no gain if hits stop counting.
-- **payload:** the server's number is for all six players together, the player's is for one.
+- **payload:** the server's number is for both players together, the player's is for one.
+- **`A SNAPSHOT DIDN'T FIT IN A PACKET`:** payload, cpu_cost and time fail on it. The server left things
+  out to make it fit, so the numbers look better than they are. payload has only two players to keep
+  well clear of it. quality doesn't fail, but tells how often it happens: on a bad line it does today.
 - **cpu_cost:** a handful of instructions more, in `net_stamped` or `reflect::`, with the same match, is
   noise: adding any test or type to the program can do it. What it can't see is slow memory: that is
   what time is for.

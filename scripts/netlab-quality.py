@@ -70,6 +70,9 @@ MEASURES = [
     ("HOW SOON IS IT RIGHT AGAIN?", [
         ("Mended", "after the line is back", "ms", TICK_MS, 0),
     ]),
+    ("DOES IT ALL FIT IN A PACKET?", [
+        ("Left_Out", "snapshots with something left out, too big", "%", 100, 2),
+    ]),
 ]
 CHANCE = 0.0003  # a change is one that luck makes this seldom: some 250 numbers are looked at
 SHUFFLES = 10000

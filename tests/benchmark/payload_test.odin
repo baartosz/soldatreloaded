@@ -27,26 +27,28 @@ NETLAB_PAYLOAD :: #config(NETLAB_PAYLOAD, false)
 
 Payload :: struct {
 	player: f64, // sent by a player, on average
-	server: f64, // sent by the server, to all six together
+	server: f64, // sent by the server, to both together
 }
 
 EXPECTED_PAYLOADS :: Payload{
-	player = 75.112, // bytes sent per player, per tick, on average
-	server = 3136.908 // bytes sent by the server to all players per tick
+	player = 77.922, // bytes sent per player, per tick, on average
+	server = 697.835 // bytes sent by the server to both players per tick
  }
 
 @(private = "file")
 LAST_TICK :: 2000 // just the start of a round, to keep it fast
 
 @(private = "file")
-PAYLOAD_LINES := [6]nettrace.Fake_Line {
-	{delay = 1}, {delay = 4, jitter = 1}, {delay = 6}, // Alpha
-	{delay = 2, jitter = 1}, {delay = 4, jitter = 2, loss = 2}, {delay = 5, jitter = 1, duplicate = 1}, // Bravo
-}
+ROUND :: 600 // ticks until both get their next guns, so that two players go through all of them
+
+// Only two players, so that a snapshot always fits in a packet. With six it sometimes didn't,
+// and then the server leaves things out: the bytes looked fine, but players got old data.
+@(private = "file")
+PAYLOAD_LINES := [2]nettrace.Fake_Line{{delay = 4, jitter = 1}, {delay = 4, jitter = 2, loss = 2, duplicate = 1}}
 @(private = "file")
 PRIMARIES := [6]res.Weapon{.Desert_Eagles, .MP5, .AK74, .Steyr_AUG, .Spas12, .Ruger77}
 @(private = "file")
-SECONDARIES := [?]res.Weapon{.USSOCOM, .Knife, .Chainsaw, .LAW, .Shuriken}
+SECONDARIES := [?]res.Weapon{.LAW, .USSOCOM, .Knife, .Chainsaw, .Shuriken}
 
 @(test)
 r13_payload :: proc(t: ^testing.T) {
@@ -54,23 +56,24 @@ r13_payload :: proc(t: ^testing.T) {
 	lab := netlab.lab_open(t, {delay = 1}, map_name = "ctf_Mint")
 	defer netlab.lab_close(lab)
 	base := game.flag_base(&lab.sv.game.polymap, .Alpha_Flag) // they all fight here, because the ground is flat
-	if !netlab.lab_six(lab, lines = PAYLOAD_LINES[:]) do return
-	for c, i in lab.clients {
-		lab.sv.game.world.spawns_set[c.line.slot] = base + {f32(i) * 25 - 130 if i < 3 else f32(i) * 25 + 40, -5}
-	}
+	_, _, ok := netlab.lab_duel(lab, {base + {-80, -5}, base + {80, -5}})
+	if !netlab.lab_expect(lab, ok, "both in") do return
+	netlab.lab_lines(lab, PAYLOAD_LINES[:])
 	netlab.lab_run(lab, 120)
 
 	first := len(lab.net.packets)
 	ruled := len(lab.rulings)
+	squeezed := snapshots_squeezed(lab)
 	word := lab.sv.words.next
 	fired: [res.Weapon]int
 	keys := game.Rng{netlab.SEED}
-	moves: [6]game.Buttons
+	moves: [2]game.Buttons
 	ticks := 0
 	for ; lab.net.now < LAST_TICK; ticks += 1 {
 		payload_stage(lab, ticks)
-		for c, i in lab.clients do payload_play(c, &moves[i], &keys, base, ticks - i * 5)
+		for c, i in lab.clients do payload_play(c, &moves[i], &keys, base, ticks % ROUND - i * 5)
 		netlab.lab_tick(lab)
+		if !snapshots_fit(lab, squeezed) do return
 		for ; word < lab.sv.words.next; word += 1 {
 			if shot, is := lab.sv.words.items[word % net.WIRE_QUEUE].word.(game.Shot); is do fired[shot.weapon] += 1
 		}
@@ -92,7 +95,7 @@ r13_payload :: proc(t: ^testing.T) {
 
 	now := Payload{player = f64(total[.Up]) / f64(len(lab.clients) * ticks), server = f64(total[.Down]) / f64(ticks)}
 	said := strings.builder_make(context.temp_allocator)
-	fmt.sbprintfln(&said, "payload: a player sends %.3f bytes a tick on average, the server %.3f to all %d, over %d ticks", now.player, now.server, len(lab.clients), ticks)
+	fmt.sbprintfln(&said, "payload: a player sends %.3f bytes a tick on average, the server %.3f to both, over %d ticks", now.player, now.server, ticks)
 	for way in nettrace.Fake_Way do for kind in net.Msg_Kind do if n := count[way][kind]; n > 0 {
 		fmt.sbprintfln(&said, "  %-4v %-12v %6d sent, %8d bytes, %6.1f each", way, kind, n, bytes[way][kind], f64(bytes[way][kind]) / f64(n))
 	}
@@ -114,7 +117,7 @@ r13_payload :: proc(t: ^testing.T) {
 	testing.expectf(t, false, `the bytes sent in play have changed:
 
   a player, on average      %s
-  the server, to all six    %s
+  the server, to both       %s
 
   This test is here to give you rough idea how much you've affected payloads sizes between player and the server..
   It makes bots play exactly the same game every time and counts the bytes sent.
@@ -139,11 +142,11 @@ payload_change :: proc(now, was: f64) -> string {
 // Without them, the bots might never send some kinds of messages.
 @(private = "file")
 payload_stage :: proc(lab: ^netlab.Lab, at: int) {
-	red, blue := lab.clients[0], lab.clients[3]
-	switch at {
-	case 0:
+	red, blue := lab.clients[0], lab.clients[1]
+	if at % ROUND == 0 {
 		for c, i in lab.clients {
-			c.loadout = {PRIMARIES[i], SECONDARIES[i % len(SECONDARIES)], .Rope if i == 3 else .Jets}
+			k := (at / ROUND * 2 + i) % len(PRIMARIES)
+			c.loadout = {PRIMARIES[k], SECONDARIES[k % len(SECONDARIES)], .Rope if k == 3 else .Jets}
 			for s in netlab.sides_of(lab, c) {
 				s.loadout = c.loadout
 				s.arsenal.primary = game.weapon_state(&lab.sv.game.resources, c.loadout.primary)
@@ -151,8 +154,12 @@ payload_stage :: proc(lab: ^netlab.Lab, at: int) {
 				s.arsenal.primary.fire_count = 0
 			}
 		}
-	case 20:
-		netlab.flag_put(lab, .Bravo_Flag, netlab.server_of(lab, red).body.pos)
+	}
+	switch at % ROUND { // more than once, because John is often killed on his way home with it
+	case 20, 320, 470:
+		if me := netlab.server_of(lab, red); !me.vitals.dead do netlab.flag_put(lab, .Bravo_Flag, me.body.pos)
+	}
+	switch at {
 	case 60:
 		online.line_say(&red.line, "here they all come!", false, false)
 		online.line_say(&red.line, "/victory", false, false)

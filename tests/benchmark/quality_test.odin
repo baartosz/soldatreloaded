@@ -76,6 +76,7 @@ Measure :: enum {
 	Told,      // ticks from pulling the trigger until the target knows it was hit
 	Covered,   // how often I learn of a hit when I'm already behind cover
 	Mended,    // ticks until all is right again after a cut
+	Left_Out,  // how often a snapshot didn't fit in a packet, so the server left something out
 }
 
 // A total and how many times we looked. The script divides them, over all matches.
@@ -150,6 +151,7 @@ quality_ctf :: proc(t: ^testing.T) {
 		tick(lab)
 		free_all(context.temp_allocator)
 	}
+	squeezed := snapshots_squeezed(lab)
 	corrected, unseen, awarded: f64
 	for c in lab.clients {
 		c.line.stream.eats = {}
@@ -271,6 +273,7 @@ quality_ctf :: proc(t: ^testing.T) {
 		unseen += f64(c.line.stream.eats.stats.unseen)
 		awarded += f64(c.line.stream.eats.stats.awarded)
 	}
+	sums[.Left_Out] = {f64(snapshots_squeezed(lab) - squeezed), QUALITY_SECONDS * game.TICK_RATE * 6}
 	sums[.Moved].of = corrected
 	sums[.Unseen] = {unseen, unseen + awarded}
 

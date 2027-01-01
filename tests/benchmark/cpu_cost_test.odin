@@ -26,8 +26,8 @@ Cpu_Cost :: struct {
 
 // The script reads these numbers from this file, so keep the format.
 EXPECTED_CPU_COST :: Cpu_Cost{
-	server = 1_668_644,
-	client = 453_501,
+	server = 1_668_590,
+	client = 453_476,
 	game   = 0xaaea2deed0d7f206,
 }
 
