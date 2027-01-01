@@ -52,6 +52,7 @@ Overlay :: enum {
 	health,  // everyone's, and the hits
 	polygons, // the map's, their edges
 	speed,   // the flights tick by tick, coloured by how fast
+	path,    // the row's own player's way since the beginning, the same
 }
 
 // As it is in the file. apps/netview has the same.

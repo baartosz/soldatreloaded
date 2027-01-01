@@ -127,15 +127,15 @@ polygons_02_grenade_up_a_joint
   bad	The grenade is inside the ground for 2850 ms of the 2966 ms it flies, at most 37 units deep
   bad	It goes from one polygon into another 81 times
 polygons_03_player_held_on_a_joint
-  bad	A second of left takes John 1 units
-  bad	A second of right takes John 2 units
-  bad	A second of jets takes John 2 units
-  good	A second of jump takes John 151 units
+  bad	333 ms of left take John 1 units
+  bad	333 ms of right take John 2 units
+  bad	333 ms of jets take John 2 units
+  good	333 ms of jump take John 33 units
 polygons_04_player_held_on_level_ground
-  bad	A second of left takes John 2 units
-  bad	A second of right takes John 2 units
-  good	A second of jets takes John 61 units
-  good	A second of jump takes John 23 units
+  bad	333 ms of left take John 2 units
+  bad	333 ms of right take John 1 units
+  good	333 ms of jets take John 26 units
+  good	333 ms of jump take John 27 units
 polygons_05_player_hangs_on_a_wall
   bad	In a second of no keys John moves 5 units, in the air all of it
   bad	In a second of jump John moves 5 units, in the air all of it

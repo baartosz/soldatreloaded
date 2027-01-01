@@ -135,39 +135,41 @@ polygons_02_grenade_up_a_joint :: proc(t: ^testing.T) {
 // ---------------------------------------------------------------------------------
 // A player held in place
 
-// John stands at `at`, and tries one key after another, each for a second.
+// John stands at `at`, and tries one key after another, each as long.
 @(private = "file")
 held :: proc(t: ^testing.T, map_name: string, at: utils.Vec2, title, about: string, middle: utils.Vec2, width: f32, loc := #caller_location) {
-	LEAST :: f32(10) // units: no further in a second is held. A run is a hundred or more
+	TRY :: 20 // ticks
+	LEAST :: f32(6) // units: no further in that time is held. A run from standing gets 12 to 16
 	lab, john, s, ok := alone(t, map_name, at, title, about, middle, width, loc)
 	defer done(lab, &s)
 	if !ok do return
+	strip_show(&s, .path)
 	strip_tick(&s)
 	strip_key(&s, "John stands")
 	Try :: struct {name: string, button: game.Button}
 	for try in ([?]Try{{"left", .Left}, {"right", .Right}, {"jets", .Jet}, {"jump", .Jump}}) {
 		from := client_me(john).body.pos
 		far: f32
-		for _ in 0 ..< game.TICK_RATE {
+		for _ in 0 ..< TRY {
 			john.buttons = {try.button}
 			john.aim = client_me(john).body.pos + {-100 if try.button == .Left else 100, 0}
 			strip_tick(&s)
 			far = max(far, utils.length(client_me(john).body.pos - from))
 		}
-		strip_key(&s, "After a second of %s", try.name)
+		strip_key(&s, "John has pressed %s for %d ms", try.name, strip_ms(TRY))
 		strip_cell(&s, 1, .bad if far < LEAST else .good, "John got %.0f units away", far)
-		strip_found(&s, .bad if far < LEAST else .good, "A second of %s takes John %.0f units", try.name, far)
+		strip_found(&s, .bad if far < LEAST else .good, "%d ms of %s take John %.0f units", strip_ms(TRY), try.name, far)
 	}
 }
 
 @(test)
 polygons_03_player_held_on_a_joint :: proc(t: ^testing.T) {
-	held(t, "ctf_Spark", {-384.6, 192.5}, "Standing where two polygons meet", "John stands on ctf_Spark right where two polygons of the ground meet, and tries one key after another, a second each.", {-375, 180}, 130)
+	held(t, "ctf_Spark", {-384.6, 192.5}, "Standing where two polygons meet", "John stands on ctf_Spark right where two polygons of the ground meet, and tries one key after another, as long each.", {-375, 168}, 150)
 }
 
 @(test)
 polygons_04_player_held_on_level_ground :: proc(t: ^testing.T) {
-	held(t, "Rok", {-143.5, -378.7}, "Standing on a joint in nearly level ground", "John stands on top of a hill on Rok where two polygons of the ground meet, and tries one key after another, a second each.", {-142, -395}, 170)
+	held(t, "Rok", {-143.5, -378.7}, "Standing on a joint in nearly level ground", "John stands on top of a hill on Rok where two polygons of the ground meet, and tries one key after another, as long each.", {-135, -408}, 200)
 }
 
 // John jets `way` from `at` into a wall, until John hangs there, and then tries one thing after
@@ -179,6 +181,7 @@ hang :: proc(t: ^testing.T, map_name: string, at: utils.Vec2, way: game.Button, 
 	lab, john, s, ok := alone(t, map_name, at, title, about, middle, width, loc)
 	defer done(lab, &s)
 	if !ok do return
+	strip_show(&s, .path)
 	side: f32 = 1 if way == .Right else -1
 
 	// into it, until John has hardly moved for 25 ticks with the keys down
@@ -233,6 +236,7 @@ run_into :: proc(t: ^testing.T, map_name: string, at: utils.Vec2, way: game.Butt
 	lab, john, s, ok := alone(t, map_name, at, title, about, middle, width, loc)
 	defer done(lab, &s)
 	if !ok do return
+	strip_show(&s, .path)
 	side: f32 = 1 if way == .Right else -1
 	fastest, gained: f32 // of the run up to then, and in the one tick
 	jolt: utils.Vec2
@@ -275,5 +279,5 @@ polygons_06_thrown_back_by_a_wall :: proc(t: ^testing.T) {
 
 @(test)
 polygons_07_thrown_up_by_a_corner :: proc(t: ^testing.T) {
-	run_into(t, "Jungle", {369, -273}, .Left, "Running up to where many polygons meet", "John runs to the left up a slope on Jungle, to a wall where several polygons' corners come together.", {290, -345}, 250)
+	run_into(t, "Jungle", {369, -273}, .Left, "Running up to where many polygons meet", "John runs to the left up a slope on Jungle, to a wall where several polygons' corners come together.", {300, -345}, 310)
 }
