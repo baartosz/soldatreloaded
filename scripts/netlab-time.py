@@ -35,6 +35,10 @@ TICK_US = 1e6 / 60
 said = []
 
 
+def us(time):
+    return f"{time:.1f} µs"
+
+
 def say(text=""):
     said.append(text)
     print(text, flush=True)
@@ -128,24 +132,24 @@ def report(now, was, core, speed, load, runs):
     model = re.search(r"model name\s*: (.*)", Path("/proc/cpuinfo").read_text())
     governor = Path(f"/sys/devices/system/cpu/cpu{core}/cpufreq/scaling_governor")
     sides = [("before", was), ("now", now)] if was else [("", now)]
-    say("\nHOW LONG A TICK OF CAPTURE THE FLAG TAKES, in microseconds\n")
+    say("\nHOW LONG A TICK OF CAPTURE THE FLAG TAKES, in microseconds (µs, millionths of a second): less is better\n")
     say(f"  {model[1] if model else 'an unnamed processor'}, core {core}, up to {speed / 1e6:.1f} GHz"
         + (f", governor {governor.read_text().strip()}" if governor.exists() else ""))
     say(f"  {' and '.join(str(len(r.builds)) for _, r in sides)} builds, {runs} runs of each; the machine's load before them was {load:.1f}")
     say("  " + ", ".join(p.replace("=", " ") for p in now.match.split() if not p.startswith("game=")))
     if was and was.match != now.match:
         say("  ANOTHER MATCH than the one before: part of any change is the work's, not the code's")
-    say("\n                              mean    median      99th     worst    of a tick   the builds' means")
+    say(f"\n  {'':<26}{'mean':>10}{'median':>11}{'99th':>11}{'worst':>11}{'of a tick':>12}   the builds' means")
     for who, label in enumerate(("the server, for all", "one client")):
         for when, side in sides:
             mean, median, late, worst = side.spread(who)
             means = side.means(who)
-            say(f"  {label + (', ' + when if when else ''):<26}{mean:>7.1f} {median:>9.1f} {late:>9.1f} {worst:>9.1f} {mean / TICK_US * 100:>11.2f}%   {min(means):.1f} to {max(means):.1f}")
+            say(f"  {label + (', ' + when if when else ''):<26}{us(mean):>10}{us(median):>11}{us(late):>11}{us(worst):>11}{mean / TICK_US * 100:>11.2f}%   {min(means):.1f} to {us(max(means))}")
     say("""
   Each tick at its quickest of a build's runs, then the mean of the builds. Without drawing,
   sound, the bots' thinking and the real network's calls. 99th: one tick in a hundred takes
-  longer. Of a tick: of the 16,667 there are at 60 a second.""")
-    say(f"  With all that the machine did meanwhile: the server {now.usual[0]:.1f}, a client {now.usual[1]:.1f} on average.")
+  longer. Of a tick: of the 16,667 µs there are at 60 a second.""")
+    say(f"  With all that the machine did meanwhile: the server {us(now.usual[0])}, a client {us(now.usual[1])} on average.")
     if was:
         say("\nWHAT CHANGED, of the mean")
         for who, label in enumerate(("the server", "one client")):
@@ -153,7 +157,7 @@ def report(now, was, core, speed, load, runs):
             a, b = statistics.fmean(before), statistics.fmean(after)
             verdict = ("slower" if min(after) > max(before) else "faster" if max(after) < min(before)
                        else "can't tell: some builds of each are quicker than some of the other")
-            say(f"  {label:<12}{a:>7.1f} -> {b:.1f}  {(b / a - 1) * 100:+.2f}%  {verdict}")
+            say(f"  {label:<12}{us(a):>10} -> {us(b)}  {(b / a - 1) * 100:+.2f}%  {verdict}")
 
 
 def main():
