@@ -10,7 +10,7 @@ import "../../core/game"
 import "../../core/nettrace"
 import netlab "../netlab"
 
-// The match that a tick's cost (cost_test.odin) and its time (time_test.odin) are taken of: three
+// The match that a tick's cost (cpu_cost_test.odin) and its time (time_test.odin) are taken of: three
 // on three on ctf_Ash, each a real client on a line of its own and played by one of the game's
 // bots. The same every time.
 

@@ -11,7 +11,7 @@ import "../../core/nettrace"
 import netlab "../netlab"
 
 // How long a tick of capture the flag takes the server and a client, by the clock: the match of
-// cost_test.odin and the same parts of it, at the processor's own pace. Left out unless asked for:
+// cpu_cost_test.odin and the same parts of it, at the processor's own pace. Left out unless asked for:
 // scripts/netlab-time.py builds it, plays it many times over and says what came of it.
 
 NETLAB_TIME :: #config(NETLAB_TIME, false)

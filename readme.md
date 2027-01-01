@@ -795,7 +795,7 @@ odin test tests/benchmark -define:NETLAB_PAYLOAD=true
 ```
 
 What a tick costs the server and a client is counted in instructions, by valgrind's callgrind, over
-15 seconds of three on three in the netlab (`tests/benchmark/cost_test.odin`). No other test or build
+15 seconds of three on three in the netlab (`tests/benchmark/cpu_cost_test.odin`). No other test or build
 needs valgrind, and the ordinary run of the tests leaves this one out:
 
 ```bash
@@ -805,7 +805,7 @@ scripts/netlab-callgrind.py          # after it: what changed, by side and by fu
 
 The match is the same every time. A change to how the game plays makes it another one, which the
 script says: the counts are then of other work too. The script fails when a tick's cost isn't
-`EXPECTED_COST`, in the test, to the instruction, and says what to put there if the change is
+`EXPECTED_CPU_COST`, in the test, to the instruction, and says what to put there if the change is
 meant.
 
 How long the same ticks take on the machine at hand, in microseconds (Linux, no valgrind):

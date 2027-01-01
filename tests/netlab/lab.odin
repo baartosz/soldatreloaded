@@ -43,7 +43,7 @@ Lab_Client :: struct {
 	rulings: [dynamic]game.Ruling, // the server's, as they came out here
 	demo:    demo.Recorder, // the round as this client's own game would have recorded it (demos.odin)
 	brain:   ^bots.Bots, // a bot's that plays it from what it shows, instead of buttons and aim (lab_play)
-	aside:   proc "c" (), // called before and after the brain's part of a tick, which is no part of a client's cost; and no demo is kept (tests/benchmark/cost_test.odin)
+	aside:   proc "c" (), // called before and after the brain's part of a tick, which is no part of a client's cost; and no demo is kept (tests/benchmark/cpu_cost_test.odin)
 }
 
 Lab :: struct {

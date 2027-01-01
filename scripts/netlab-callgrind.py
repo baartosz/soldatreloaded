@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 """What a tick of capture the flag costs the server and a client, in instructions: a short
-three on three in the netlab (tests/benchmark/cost_test.odin), run under valgrind's callgrind.
+three on three in the netlab (tests/benchmark/cpu_cost_test.odin), run under valgrind's callgrind.
 Needs valgrind, which nothing else here does. Takes a minute or two.
 
   scripts/netlab-callgrind.py --keep     before a change: run, and keep it as the "before"
   scripts/netlab-callgrind.py            after it: run, and say what changed since
-  scripts/netlab-callgrind.py --before ../main/build/netlab/cost-before
+  scripts/netlab-callgrind.py --before ../main/build/netlab/cpu-cost-before
                                          against one kept in another worktree
   scripts/netlab-callgrind.py --report   say again what the last run came to, without running
 
-It fails when a tick's cost isn't EXPECTED_COST, in the test, to the instruction.
+It fails when a tick's cost isn't EXPECTED_CPU_COST, in the test, to the instruction.
 
-The runs are build/netlab/cost and build/netlab/cost-before: report.txt in each is what was
+The runs are build/netlab/cpu-cost and build/netlab/cpu-cost-before: report.txt in each is what was
 said of it, and callgrind.out opens in KCachegrind. Compare only runs of the same machine, Odin
 and flags. The counts are of instructions, not time: they don't see the cache, and don't swing
 with the machine's load.
@@ -25,9 +25,9 @@ from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-RUN = ROOT / "build/netlab/cost"
-KEPT = ROOT / "build/netlab/cost-before"
-TEST = ROOT / "tests/benchmark/cost_test.odin"
+RUN = ROOT / "build/netlab/cpu-cost"
+KEPT = ROOT / "build/netlab/cpu-cost-before"
+TEST = ROOT / "tests/benchmark/cpu_cost_test.odin"
 TOP = 20
 
 
@@ -38,11 +38,11 @@ def run():
     RUN.mkdir(parents=True, exist_ok=True)
     for old in ("callgrind.out", "workload.txt"):
         (RUN / old).unlink(missing_ok=True)
-    program = RUN / "cost-test"
+    program = RUN / "cpu-cost-test"
     print("building...", flush=True)
     defines = {
-        "NETLAB_COST": "true",
-        "ODIN_TEST_NAMES": "benchmark_test.cost_ctf",
+        "NETLAB_CPU_COST": "true",
+        "ODIN_TEST_NAMES": "benchmark_test.cpu_cost_ctf",
         "ODIN_TEST_THREADS": "1",
         "ODIN_TEST_TRACK_MEMORY": "false",  # its bookkeeping would be counted
         "ODIN_TEST_FANCY": "false",
@@ -58,7 +58,7 @@ def run():
         [valgrind, "--tool=callgrind", "--instr-atstart=no", "--collect-atstart=no",
          f"--callgrind-out-file={RUN / 'callgrind.out'}", str(program)],
         cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
-    said = re.search(r"cost_ctf: (.*)", done.stdout)
+    said = re.search(r"cpu_cost_ctf: (.*)", done.stdout)
     if done.returncode or not said:
         sys.exit(f"{done.stdout}\nthe run failed (exit {done.returncode})")
     (RUN / "workload.txt").write_text(said[1] + "\n")
@@ -161,8 +161,8 @@ class Run:
                     else:
                         self.calls[current, called] += cost
                         called = None
-        self.server = self.into("cost_server")
-        self.client = self.into("cost_clients")
+        self.server = self.into("cpu_cost_server")
+        self.client = self.into("cpu_cost_clients")
         if not self.server or not self.client:
             sys.exit(f"{folder / 'callgrind.out'} has no cost of the server's or the clients'")
 
@@ -210,20 +210,20 @@ def kind_of(function):
 
 
 def expected():
-    """EXPECTED_COST, as the test has it written."""
-    written = re.search(r"^EXPECTED_COST :: Cost\s*\{(.*?)\}", TEST.read_text(), re.M | re.S)
+    """EXPECTED_CPU_COST, as the test has it written."""
+    written = re.search(r"^EXPECTED_CPU_COST :: Cpu_Cost\s*\{(.*?)\}", TEST.read_text(), re.M | re.S)
     fields = re.sub(r"//.*", "", written[1]) if written else ""
     cost = {k: int(v, 0) for k, v in re.findall(r"(\w+)\s*=\s*(\w+)", fields)}
     if cost.keys() != {"server", "client", "game"}:
-        sys.exit(f"can't read EXPECTED_COST in {TEST.relative_to(ROOT)}")
+        sys.exit(f"can't read EXPECTED_CPU_COST in {TEST.relative_to(ROOT)}")
     return cost
 
 
 def against_expected(now, cost):
-    """Says how the run stands to EXPECTED_COST; whether it is as expected."""
+    """Says how the run stands to EXPECTED_CPU_COST; whether it is as expected."""
     server, client = round(now.server / now.ticks), round(now.client / now.ticks / now.clients)
     game = int(now.workload["game"], 16)
-    say("\nAGAINST EXPECTED_COST, instructions a tick")
+    say("\nAGAINST EXPECTED_CPU_COST, instructions a tick")
     good = True
     for label, is_, was in (("the server, for all of them", server, cost["server"]), ("one client, on average", client, cost["client"])):
         good = good and is_ == was
@@ -236,10 +236,10 @@ def against_expected(now, cost):
     say(f"""
   This is here to give you a rough idea how much you've affected what a tick costs.
   The bots play exactly the same game every time, and the instructions are counted.
-  Feel free to update EXPECTED_COST in {TEST.relative_to(ROOT)} if you know why
+  Feel free to update EXPECTED_CPU_COST in {TEST.relative_to(ROOT)} if you know why
   it changed and you think it's alright. Another CPU or Odin counts otherwise too.
 
-  EXPECTED_COST :: Cost{{
+  EXPECTED_CPU_COST :: Cpu_Cost{{
   	server = {server:_},
   	client = {client:_},
   	game   = 0x{game:016x},
@@ -340,7 +340,7 @@ def main():
             shutil.copy2(RUN / kept, KEPT)
         print(f"kept in {KEPT.relative_to(ROOT)}")
     if not good:
-        sys.exit("\nFAILED: a tick's cost isn't EXPECTED_COST, see AGAINST EXPECTED_COST above")
+        sys.exit("\nFAILED: a tick's cost isn't EXPECTED_CPU_COST, see AGAINST EXPECTED_CPU_COST above")
 
 
 if __name__ == "__main__":
