@@ -234,6 +234,12 @@ side (a lone one's beside the server's, on the right), and the server's between 
 as each had it, the messages on their way between them and what each held. A trace opens only in the build that made it. The netlab leaves out ENet's throttle and timeouts, which the tests
 on real sockets still meet. NMS's wire alone.
 
+It plays a whole gather too (`tests/netlab/gather_test.odin`): six signed-in clients queue, accept and vote
+for three maps, bots play those out, and the database and every client's stats screen are held against what
+happened. Once on a clean line, and once on a bad one, with a voter cut off, another as the map changes, and
+a third who disconnects and comes back. The maps last for 30 seconds at most. Two minutes of game take
+about 8 seconds, and 1.5 with `-o:speed`.
+
 **The netplay** (apps/netplay, `scripts/netplay.sh`) is for trying it by hand: the real server, my
 game, and neural bots as clients, each over a UDP relay of its own (relay.odin) that adds a ping,
 jitter, loss and drops. ENet meets them as on a real line, its throttle and timeouts too, which
