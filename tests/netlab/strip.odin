@@ -185,7 +185,10 @@ count :: proc(s: ^Strip) {
 	for c, k in s.lab.clients do if c.made {
 		for eat in sa.slice(&c.line.stream.eats.recent) {
 			if eat.cause == .Target_Gone do s.too_late[k] += 1
-			else do s.uncounted[k] += 1
+			else {
+				s.uncounted[k] += 1
+				hits_uncounted(&s.hits, k, eat)
+			}
 		}
 		sa.clear(&c.line.stream.eats.recent)
 	}
@@ -220,8 +223,24 @@ strip_counts :: proc(s: ^Strip) {
 		case lost + n.unseen + n.early > 0:       verdict = .bad
 		case s.too_late[k] > 0:                   verdict = .plain
 		}
-		strip_found(s, verdict, "%s's hits on the living: %d on %s's screen, %d on the server. Uncounted %d%s, unseen %d, early %d", who, n.hits, who, n.told, lost, dead, n.unseen, n.early)
+		how := ""
+		if n.back > 0 do how = " (as the server looked back)"
+		if n.flying > 0 do how = " (as it flew on the server)" if n.back == 0 else fmt.tprintf(" (%d as the server looked back, %d as they flew there)", n.back, n.flying)
+		strip_found(s, verdict, "%s's hits on the living: %d on %s's screen, %d on the server. Uncounted %d%s%s, unseen %d, early %d", who, n.hits, who, n.told, lost, how, dead, n.unseen, n.early)
 	}
+	all: Hit_Count // of everyone's
+	for n in s.hits.counts {
+		all.blasts += n.blasts
+		all.double += n.double
+		all.others += n.others
+		all.elsewhere += n.elsewhere
+		all.on_someone += n.on_someone
+		all.wounds += n.wounds
+		all.twice += n.twice
+	}
+	if shots := all.blasts - all.double; shots > 0 do strip_found(s, .bad if all.double > 0 else .good, "Shots that explode twice on the server: %d of %d", all.double, shots)
+	if all.others > 0 do strip_found(s, .bad if all.elsewhere > 0 else .good, "Explosions of someone else's shot that aren't where the server's are: %d of %d%s", all.elsewhere, all.others, fmt.tprintf(" (%d on someone, as the screen heard of the shot)", all.on_someone) if all.elsewhere > 0 else "")
+	if all.wounds > 0 do strip_found(s, .bad if all.twice > 0 else .good, "Wounds taken off twice on a screen: %d of %d", all.twice, all.wounds)
 }
 @(private = "file")
 SETTLE :: 30       // ticks: for the word of a hit that is on its way

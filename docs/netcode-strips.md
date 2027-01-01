@@ -40,11 +40,11 @@ out. There are four places for words, and each may say one kind of thing:
   gets there first", "who is thrown").
 - Measure how far off someone is drawn only while they live: every screen has a corpse of its own,
   and where it lies decides nothing.
-- The last line, on hits, comes by itself under any scene with some (`strip_counts`), for each player
-  who made them. It has the counters of the quality benchmark: **uncounted**, hits on the shooter's
-  screen that the server never counted; **unseen**, hits the server counted that never landed on the
-  shooter's screen; **early**, hits the shooter was told of before they landed there. After the scene
-  the lab plays on for a while, off the record, for the last words to come.
+- The lines on hits, explosions and wounds come by themselves under any scene with some (`strip_counts`).
+  They are the counters of the quality benchmark, one for each known fault (`tests/netlab/hits.odin`, and
+  a table in `docs/netcode-strips/README.md`). After the scene the lab plays on for a while, off the
+  record, for the last words to come. A new `bug_` scene gets a counter too, and checks it against what
+  the scene saw for itself.
 - Work out every number and each good or bad from the run. Give the case where the thing never
   happened its own words, or a time comes out negative.
 

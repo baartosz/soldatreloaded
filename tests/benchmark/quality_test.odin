@@ -66,8 +66,14 @@ QUALITY_GUNS := [?]struct {name: string, gun: res.Weapon} {
 @(private = "file")
 Measure :: enum {
 	Uncounted, // my hits that the server never counted
+	Back,      // of all my hits, those of them that the server looked back for (the scene bug_04)
+	Flying,    // and those where it had the shot in flight (the scene bug_05)
 	Unseen,    // the server counted my hit, but on my screen it never landed (the scene bug_07)
 	Early,     // I was told of my hit before it landed on my screen (the scene bug_06)
+	Elsewhere, // others' explosions that aren't on my screen where they are on the server
+	On_Someone, // and those of them on a body, as I heard of the shot (the scene bug_01)
+	Double,    // shots that explode twice on the server (the scene bug_03)
+	Twice,     // wounds that are taken off twice on my screen (the scene bug_08)
 	Place,     // how far the others are from where the server had them on that tick
 	Far_Out,   // how often that is more than OUT_OF_PLACE
 	Apart,     // how far the others are from where they see themselves right now
@@ -171,7 +177,7 @@ quality_ctf :: proc(t: ^testing.T) {
 		delete(fired[k][j])
 		delete(told[k][j])
 	}
-	hits: netlab.Hits // for Unseen and Early
+	hits: netlab.Hits // for Back, Flying, and from Unseen to Twice
 	defer netlab.hits_destroy(&hits)
 	outage: Outage
 	strays: [6][dynamic]Stray // hits with anything but the tested gun, mostly fists. Left out of Uncounted
@@ -245,7 +251,9 @@ quality_ctf :: proc(t: ^testing.T) {
 				if eat.cause == .Target_Gone || me.team == c.world.world.soldiers[eat.target].team do continue
 				stray := false
 				for s in strays[k] do stray ||= s == {eat.tick, eat.target}
-				if !stray do sums[.Uncounted].of += 1
+				if stray do continue
+				sums[.Uncounted].of += 1
+				netlab.hits_uncounted(&hits, k, eat)
 			}
 			sa.clear(&c.line.stream.eats.recent)
 
@@ -275,7 +283,14 @@ quality_ctf :: proc(t: ^testing.T) {
 	for count in hits.counts {
 		add(&sums[.Unseen], f64(count.unseen), f64(count.told))
 		add(&sums[.Early], f64(count.early), f64(count.told))
+		sums[.Back].of += f64(count.back)
+		sums[.Flying].of += f64(count.flying)
+		add(&sums[.Elsewhere], f64(count.elsewhere), f64(count.others))
+		add(&sums[.On_Someone], f64(count.on_someone), f64(count.others))
+		add(&sums[.Double], f64(count.double), f64(count.blasts - count.double))
+		add(&sums[.Twice], f64(count.twice), f64(count.wounds))
 	}
+	sums[.Back].over, sums[.Flying].over = sums[.Uncounted].over, sums[.Uncounted].over
 	for c in lab.clients {
 		corrected += f64(c.line.stream.stats.correction)
 	}

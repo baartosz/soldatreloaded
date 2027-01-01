@@ -51,8 +51,16 @@ GUNS = {
 MEASURES = [
     ("DO MY HITS COUNT?", [
         ("Uncounted", "hits on my screen that never counted", "%", 100, 2),
+        ("Back", "  of them, as the server looked back for the target", "%", 100, 2),
+        ("Flying", "  of them, as the shot was in flight on the server", "%", 100, 2),
         ("Unseen", "hits that count, but never land on my screen", "%", 100, 2),
         ("Early", "hits I'm told of before they land on my screen", "%", 100, 2),
+    ]),
+    ("IS WHAT I SEE OF THE SHOTS TRUE?", [
+        ("Elsewhere", "others' explosions that aren't where the server's are", "%", 100, 2),
+        ("On_Someone", "  of them, on someone as I hear of the shot", "%", 100, 2),
+        ("Double", "shots that explode twice on the server", "%", 100, 2),
+        ("Twice", "wounds taken off twice on my screen", "%", 100, 2),
     ]),
     ("ARE THE OTHERS WHERE I SEE THEM?", [
         ("Place", "off from where the server had them that tick", "units", 1, 3),
@@ -225,8 +233,11 @@ def main():
     was = json.loads(kept.read_text()) if kept.exists() and not args.keep else None
     for line in args.line or LINES if was else ():
         for gun in args.gun or GUNS:
-            if not was["lines"].get(line, {}).get(gun):
+            matches = was["lines"].get(line, {}).get(gun)
+            if not matches:
                 sys.exit(f"the run before didn't play the {gun} on the {line} line: --keep another")
+            if any(name not in matches[0] for _, measures in MEASURES for name, *_ in measures):
+                sys.exit("the run before didn't measure all that is measured now: --keep another")
     program = build()
     lines, guns = args.line or list(LINES), args.gun or list(GUNS)
     seeds = {gun: range(args.first_seed, args.first_seed + GUNS[gun][1] * args.times) for gun in guns}

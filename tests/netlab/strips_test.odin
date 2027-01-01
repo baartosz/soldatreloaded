@@ -36,9 +36,6 @@ OUT_FOR :: 36 // ticks a line is out: 600 ms
 MAP :: "ctf_Mint"
 @(private = "file")
 STAGE :: utils.Vec2{-200, 236} // a player's height over the ground, which is at 256 to 259
-
-@(private = "file")
-NEAR :: f32(40)     // units: an explosion further from the server's is elsewhere
 @(private = "file")
 AT_ONCE :: 3        // ticks: what a player does shows by then, or is late
 
@@ -111,7 +108,7 @@ blasts_found :: proc(s: ^Strip, side: int, who: string, what: string, weapon: re
 	}
 	away := utils.length(seen.pos - real.pos)
 	early := real.tick - seen.tick
-	strip_found(s, .bad if away > NEAR || early > 10 else .good, "%s: the %s explodes %.0f units from where it does on the server, %d ms %s", who, what, away, strip_ms(abs(early)), "earlier" if early > 0 else "later")
+	strip_found(s, .bad if away > NEAR || early > SOON else .good, "%s: the %s explodes %.0f units from where it does on the server, %d ms %s", who, what, away, strip_ms(abs(early)), "earlier" if early > 0 else "later")
 }
 
 // The counters say the same of John's one shot as the scene saw for itself: when John was told of the
@@ -144,6 +141,7 @@ bug_01_invisible_grenade :: proc(t: ^testing.T) {
 	john.interp, kate.interp = 1, 1 // without it the blast may be taken off twice as well, which is bug_08's
 	strip_run(&s, 120) // the view takes that up within two windows of a second
 	thrown := 0
+	flew := false // on Kate's screen, before it went off there
 	for tick in 0 ..< 300 {
 		if tick == THROW + 14 do strip_begin(&s)
 		john.aim = client_me(john).body.pos + {150, 0}
@@ -155,6 +153,7 @@ bug_01_invisible_grenade :: proc(t: ^testing.T) {
 			thrown = tick
 			strip_key(&s, "The grenade leaves John's hand")
 		}
+		if _, up := flying(kate.world, john, .Frag_Grenade); up do flew = true
 		if went_off(&s, 2) do strip_key(&s, "It explodes on Kate's screen")
 		if thrown > 0 && tick == thrown + 22 {
 			strip_key(&s, "%d ms after the throw", strip_ms(22))
@@ -170,6 +169,12 @@ bug_01_invisible_grenade :: proc(t: ^testing.T) {
 	lab_expect(lab, went, "the grenade goes off")
 	blasts_found(&s, 1, "John's screen", "grenade", .Frag_Grenade)
 	blasts_found(&s, 2, "Kate's screen", "grenade", .Frag_Grenade)
+	strip_counts(&s)
+	real, _ := strip_blast(&s, 0)
+	seen, shown := strip_blast(&s, 2)
+	elsewhere := shown && (utils.length(seen.pos - real.pos) > NEAR || real.tick - seen.tick > SOON)
+	lab_expect(lab, s.hits.counts[1].elsewhere == int(elsewhere), "%d elsewhere on Kate's screen", s.hits.counts[1].elsewhere)
+	lab_expect(lab, s.hits.counts[1].on_someone == int(elsewhere && !flew), "%d of them on someone as Kate's screen heard of the grenade", s.hits.counts[1].on_someone)
 	if _, damage := hits_of(&s, 0); damage > 0 do strip_found(&s, .plain, "The server's explosion does %.0f damage to Kate%s", damage, ", and kills" if server_of(lab, kate).vitals.dead else "")
 }
 
@@ -199,6 +204,7 @@ bug_03_double_blast :: proc(t: ^testing.T) {
 		count := 0
 		for b in s.blasts do if b.side == side do count += 1
 		strip_found(&s, .good if count == 1 else .bad, "%s: %d explosion%s of the one round", who, count, "" if count == 1 else "s")
+		if side == 0 do lab_expect(lab, s.hits.counts[0].double == max(count - 1, 0), "%d double: %d explosions on the server", s.hits.counts[0].double, count)
 	}
 	splash := ""
 	for b in lab.trace.blows do if b.side == 0 && b.amount < 1000 do splash = fmt.tprintf("%s%s%.0f", splash, " and " if splash != "" else "", b.amount)
@@ -234,6 +240,7 @@ bug_04_hit_not_counted :: proc(t: ^testing.T) {
 	bunch: u32 // the one they came in
 	there: utils.Vec2 // and where it had Kate at its end
 	fired, hit_at, heard := 0, 0, 0
+	hit_in, heard_in: u32 // the server's ticks that John's screen showed the hit in, and it had the shot in
 	apart: f32
 	for tick in 1 ..= 160 {
 		kate.buttons = {.Jump} if tick >= JUMP && tick < JUMP + 30 else {}
@@ -254,11 +261,13 @@ bug_04_hit_not_counted :: proc(t: ^testing.T) {
 		if tick == fired do strip_key(&s, "John fires")
 		if hits, _ := hits_of(&s, 1); hit_at == 0 && hits > 0 {
 			hit_at = tick
+			hit_in = john.world.world.tick
 			strip_key(&s, "The shot hits Kate on John's screen")
 			if john.world.world.tick == bunch do apart = utils.length(john.world.world.soldiers[kate.line.slot].body.pos - there)
 		}
 		if _, flies := flying(lab.sv.game, john, .Plain); heard == 0 && flies {
 			heard = tick
+			heard_in = lab.sv.game.world.tick
 			strip_key(&s, "The server has the shot, %d ms after John fired", strip_ms(tick - fired))
 		}
 		if fired > 0 && tick == fired + 40 do break
@@ -271,6 +280,7 @@ bug_04_hit_not_counted :: proc(t: ^testing.T) {
 	if apart > 0 do strip_found(&s, .plain, "In the tick of the hit, John's screen has Kate %.0f units from where the server had Kate in that tick", apart)
 	strip_counts(&s)
 	lab_expect(lab, s.uncounted[0] == max(seen - hits, 0), "uncounted %d: %d hits on John's screen, %d on the server", s.uncounted[0], seen, hits)
+	lab_expect(lab, s.hits.counts[0].back == (s.uncounted[0] if heard_in > hit_in else 0), "%d looking back: the hit in %d, the shot heard in %d", s.hits.counts[0].back, hit_in, heard_in)
 }
 
 // As bug_04, with a round slow enough to be still flying on the server in that tick, so the server meets
@@ -295,6 +305,7 @@ bug_05_explosion_elsewhere :: proc(t: ^testing.T) {
 	meets: u32 // the server's tick they are to come in
 	fired := 0
 	came := false
+	hit_in, heard_in: u32 // the server's ticks that John's screen showed the hit in, and it had the shot in
 	end := 0
 	for tick in 1 ..= 200 {
 		kate.buttons = {.Jump} if tick >= JUMP && tick < JUMP + 30 else {}
@@ -312,6 +323,8 @@ bug_05_explosion_elsewhere :: proc(t: ^testing.T) {
 			came = true
 			strip_key(&s, "%d ms of Kate's packets come to the server at once", strip_ms(int(stream.newest - newest)))
 		}
+		if _, flies := flying(lab.sv.game, john, .M79); heard_in == 0 && flies do heard_in = lab.sv.game.world.tick
+		if hits, _ := hits_of(&s, 1); hit_in == 0 && hits > 0 do hit_in = john.world.world.tick
 		for name, side in ([3]string{"the server", "John's screen", "Kate's screen"}) do if went_off(&s, side) {
 			strip_key(&s, "The round explodes on %s", name)
 			if side == 0 || end == 0 do end = tick + 40
@@ -327,6 +340,7 @@ bug_05_explosion_elsewhere :: proc(t: ^testing.T) {
 	strip_found(&s, .bad if on_screen > 0 && real == 0 else .plain, "It does %.0f damage to Kate on John's screen, and %.0f on the server", on_screen, real)
 	strip_counts(&s)
 	lab_expect(lab, (s.uncounted[0] > 0) == (on_screen > 0 && real == 0), "uncounted %d: %.0f damage on John's screen, %.0f on the server", s.uncounted[0], on_screen, real)
+	lab_expect(lab, s.hits.counts[0].flying == (s.uncounted[0] if heard_in <= hit_in else 0), "%d in flight: the hit in %d, the shot heard in %d", s.hits.counts[0].flying, hit_in, heard_in)
 }
 
 @(test)
@@ -1783,7 +1797,9 @@ bug_08_damage_twice :: proc(t: ^testing.T) {
 	}
 	strip_key(&s, "A moment after")
 	lab_expect(lab, real_at > 0, "the server counts the hit")
-	for side in sides {
+	strip_counts(&s)
+	for side, i in sides {
+		lab_expect(lab, s.hits.counts[i].twice == int(side.wrong > 0), "%d taken off twice on %s's screen, which is wrong for %d ticks", s.hits.counts[i].twice, side.who, side.wrong)
 		if side.wrong > 0 do strip_found(&s, .bad, "%s's screen has Kate's health as low as %.0f, for %d ms; the server never has it under %.0f", side.who, side.lowest, strip_ms(side.wrong), left)
 		else do strip_found(&s, .good, "%s's screen never has Kate's health under the server's %.0f", side.who, left)
 	}

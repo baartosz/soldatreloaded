@@ -298,6 +298,10 @@ does the same (`bug_05_explosion_elsewhere`): it goes off on the target on the s
 flies on to go off elsewhere on the server. The two go wrong in different places of `bullet_collision.odin`:
 the bullet came to the server after that tick and is checked against the soldiers' history, the round
 is still flying there and is checked against the soldiers as they are. A fix of one leaves the other.
+Holding the shot against the soldiers of a tick earlier mends these scenes and is no fix: over 96 matches
+of the quality benchmark (far, jitter and loss) the hits lost looking back went from 0.43% to 1.42% with it
+there, and those lost in flight from 0.46% to 1.09% with it here. It is right only for the tick in which
+late packets come.
 
 It happens the other way round too: the server has the hit in that tick, and the shooter's screen a tick
 later or never. If the bullet flew for longer than a round trip, the server's word of the hit is then there
@@ -307,7 +311,8 @@ it off on the shooter's screen in the same tick.
 
 If by the next tick the bullet is past the target on the shooter's screen, it never lands there at all: the
 shooter sees a miss, and then the target loses health (`bug_07_hit_never_seen`). The quality benchmark
-counts these as "unseen", and the ones told of too soon as "early".
+counts these as "unseen", and the ones told of too soon as "early". It has a counter for each of the strips'
+known faults (`tests/netlab/hits.odin`).
 
 A hit is often taken off twice for a tick, so that someone with 69 health left shows -12
 (`bug_08_damage_twice`). The Damage of a tick comes in the packet whose word of the soldier has it in
