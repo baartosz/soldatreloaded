@@ -42,6 +42,7 @@ Overlay :: enum {
 	numbers, // and their numbers
 	blasts,  // how far an explosion reaches
 	health,  // everyone's, and the hits
+	polygons, // the map's, their edges
 }
 
 // As the test writes them, in the order they happened.
@@ -64,6 +65,7 @@ LEGEND := [Overlay]string {
 	.numbers = "#: the shot's number",
 	.blasts  = "orange ring: how far an explosion since the frame before reaches",
 	.health  = "number: health    X: a hit since the frame before",
+	.polygons = "thin line: the edges of the map's solid polygons",
 }
 
 Strip_Row :: struct {side: int, title: string}
@@ -363,6 +365,12 @@ strip_cell :: proc(app: ^App, s: ^Strip, places: ^Places, side, index, before, c
 	draw.frame_build(w.frame, w.before, g, alpha, &blend, &w.art)
 	// the flags' glow by the run's own time, so that the same run is the same picture
 	draw.draw_world(&w.art, g, w.frame, sparks, w.camera, pane, &w.graphics, at.slot, (f64(index) + f64(alpha)) / game.TICK_RATE)
+
+	if .polygons in s.shows do for &polygon in g.polymap.polygons {
+		if polygon.type == .Doesnt do continue
+		v := polygon.vertices
+		for k in 0 ..< 3 do rl.DrawLineEx(to_pane(w, pane, v[k]), to_pane(w, pane, v[(k + 1) % 3]), SCALE, {255, 255, 255, 120})
+	}
 
 	if .blasts in s.shows do for b in s.blasts {
 		if b.side != side || b.tick - 1 > index || b.tick - 1 <= before do continue

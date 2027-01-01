@@ -50,6 +50,7 @@ Overlay :: enum {
 	numbers, // and their numbers
 	blasts,  // how far an explosion reaches
 	health,  // everyone's, and the hits
+	polygons, // the map's, their edges
 }
 
 // As it is in the file. apps/netview has the same.

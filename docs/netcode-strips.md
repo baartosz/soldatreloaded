@@ -4,7 +4,8 @@ A strip is one short scene on a bad line, told in one picture: its key frames si
 a row each for the shooter's screen, the server and the other player's screen. It shows what the
 netcode makes of the scene today, and is drawn again after a change to show the difference.
 
-The scenes are tests, in `tests/netlab/strips_test.odin`; the recorder is
+The scenes are tests, in `tests/netlab/strips_test.odin`, and those of the maps' polygons, which
+have no bad line, in `tests/netlab/polygons_test.odin`; the recorder is
 `tests/netlab/strip.odin`, and `apps/netview/strip.odin` draws what it wrote.
 
 ```bash
@@ -68,6 +69,7 @@ overlay with `strip_show` only when the scene is about it:
 | `.numbers` | the shots' numbers |
 | `.blasts` | how far an explosion reaches, when that decides something |
 | `.health` | health and hits, when damage is the point |
+| `.polygons` | the edges of the map's polygons, when what they do is the point |
 
 ### Few frames, picked by what happens
 
@@ -108,6 +110,8 @@ A scene's name starts with what it is of and its number among those, so its pict
 - `race_01_` on: two after one thing
 - `hack_01_` on: what a cheat's client says, and how much of it the server believes
 - `other_01_` on: the rest
+- `polygons_01_` on: what the map's polygons and their joints do to what touches them, with one player
+  and no lag. They play on whichever map shows it, as it ships
 
 A new scene goes at the end of the file with the next number of its kind. The netlab's other tests
 that leave a recording for the netview are numbered in the same way, `r01_` on.

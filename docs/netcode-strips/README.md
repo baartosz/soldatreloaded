@@ -22,6 +22,7 @@ what got better or worse.
 | `race_` | two players after one thing |
 | `hack_` | what a cheat's client says, and how much of it the server believes |
 | `other_` | the rest |
+| `polygons_` | what a map's polygons and the joints between them do to a grenade or a player; no bad connection |
 
 ## Comparing versions
 

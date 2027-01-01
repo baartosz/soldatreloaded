@@ -120,3 +120,29 @@ bug_07_hit_never_seen
   bad	The server counts the hit, for 86 damage, and the shot never hits Kate on John's screen
   bad	John's screen is told of the hit 100 ms after the bullet went past Kate there
   bad	In the tick Kate's packets come, John's screen has Kate 8 units from where the server had Kate in that tick
+polygons_01_grenade_in_the_floor
+  bad	The grenade is inside the ground for 2583 ms of the 2966 ms it flies, at most 13 units deep
+  bad	It goes from one polygon into another 23 times
+polygons_02_grenade_up_a_joint
+  bad	The grenade is inside the ground for 2850 ms of the 2966 ms it flies, at most 37 units deep
+  bad	It goes from one polygon into another 81 times
+polygons_03_player_held_on_a_joint
+  bad	A second of left takes John 1 units
+  bad	A second of right takes John 2 units
+  bad	A second of jets takes John 2 units
+  good	A second of jump takes John 151 units
+polygons_04_player_held_on_level_ground
+  bad	A second of left takes John 2 units
+  bad	A second of right takes John 2 units
+  good	A second of jets takes John 61 units
+  good	A second of jump takes John 23 units
+polygons_05_player_hangs_on_a_wall
+  bad	In a second of no keys John moves 5 units, in the air all of it
+  bad	In a second of jump John moves 5 units, in the air all of it
+  good	In a second of right John moves 79 units
+polygons_06_thrown_back_by_a_wall
+  bad	With only Right pressed, John is thrown up and back at 4.1 units a tick, 3.9 more than the tick before
+  bad	It takes John 78 units away within 500 ms
+polygons_07_thrown_up_by_a_corner
+  bad	With only Left pressed, John is thrown up at 3.7 units a tick, 3.6 more than the tick before
+  bad	It takes John 77 units away within 500 ms
